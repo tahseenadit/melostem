@@ -60,3 +60,18 @@ dialog#guide::backdrop { background: rgba(5, 3, 3, .75); }
 dialog#guide video { width: 100%; border-radius: 10px; background: #000; aspect-ratio: 2844 / 1318; }
 dialog#guide ol { margin: 14px 0 8px; padding-left: 22px; line-height: 1.6; }
 dialog#guide .small { color: var(--dim); font-size: 14px; margin: 0; }
+
+/* waiting-for-music animation over the stage */
+.loader { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(10, 8, 8, .55); text-align: center; pointer-events: none; animation: loader-in .3s ease; }
+.loader[hidden] { display: none; }
+.loader p { margin: 0; font-size: 1.05rem; font-weight: 600; }
+.loader small { opacity: .7; max-width: 30ch; }
+.loader .eq { display: flex; align-items: flex-end; gap: 6px; height: 46px; }
+.loader .eq i { width: 8px; height: 100%; border-radius: 4px; background: var(--red); transform-origin: bottom; animation: eq 1s ease-in-out infinite; }
+.loader .eq i:nth-child(2) { animation-delay: -.8s; }
+.loader .eq i:nth-child(3) { animation-delay: -.6s; }
+.loader .eq i:nth-child(4) { animation-delay: -.4s; }
+.loader .eq i:nth-child(5) { animation-delay: -.2s; }
+@keyframes eq { 0%, 100% { transform: scaleY(.2); } 50% { transform: scaleY(1); } }
+@keyframes loader-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .loader .eq i { animation-duration: 3s; } }

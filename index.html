@@ -30,7 +30,13 @@
   </section>
   <audio id="player" controls hidden></audio>
 
-  <div class="stage"><canvas id="cv" aria-label="Dots that dance to the music around a face"></canvas></div>
+  <div class="stage"><canvas id="cv" aria-label="Dots that dance to the music around a face"></canvas>
+    <div class="loader" id="loader" hidden role="status">
+      <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <p>Waiting for music…</p>
+      <small>Press play on your song. It takes a few seconds to come through.</small>
+    </div>
+  </div>
 
   <section class="panel">
     <div class="ailine">

@@ -109,6 +109,8 @@ function frame() {
   engine.analyser.getByteFrequencyData(bins);
   stage.frame({ bins, hz: engine.ac.sampleRate / engine.analyser.fftSize, active: engine.hasSource });
   const now = performance.now();
+  const loader = $('loader'), wait = engine.waiting;
+  if (loader.hidden === wait) loader.hidden = !wait;
   if (now - lastText > 120) {
     lastText = now;
     stemBtns.forEach((b, i) => {
