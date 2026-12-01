@@ -57,21 +57,22 @@
     <p class="hint">Keys: <kbd>V</kbd> karaoke, <kbd>1</kbd>–<kbd>4</kbd> switch an instrument on or off.</p>
   </section>
   <section class="panel reel" aria-labelledby="reeltitle">
-    <h2 id="reeltitle">Make a reel</h2>
-    <p class="hint">Upload a video, start your song, then press <b>Record music</b>. The video plays and the music you hear, with your instrument switches, is recorded onto it until you press <b>Stop recording</b>.</p>
+    <h2 id="reeltitle">Add music to your video, live</h2>
+    <p class="hint">Upload a video, start your song, then press <b>Record music</b>. The video plays and the music you hear, with your instrument switches, is recorded onto it. Pause any time, and press <b>Stop recording</b> when you're done.</p>
     <div class="reelgrid">
       <div class="reelbox" id="reelbox"><video id="reelvid" playsinline preload="metadata"></video><span class="reelempty">No video yet</span></div>
       <div class="reelctl">
         <div class="row">
           <label class="btn file">Upload video<input type="file" id="reelfile" accept="video/*" /></label>
           <button class="primary" id="reelrec" type="button" disabled>● Record music</button>
+          <button id="reelpause" type="button" disabled aria-pressed="false">❚❚ Pause</button>
           <button id="reelstop" type="button" disabled>Stop recording</button>
         </div>
         <label class="check"><input type="checkbox" id="reelorig" /> Keep the video's own sound too</label>
         <p id="reelstatus" class="reelstatus" aria-live="polite"></p>
         <div id="reelresult" class="reelresult" hidden>
           <video id="reelout" controls playsinline></video>
-          <a id="reeldl" class="btn primary" download>Download reel</a>
+          <a id="reeldl" class="btn primary" download>Download video</a>
         </div>
       </div>
     </div>

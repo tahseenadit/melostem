@@ -1,6 +1,7 @@
 /**
- * Reels maker: the user uploads a video, presses Record, and melostem's live mix (the song with
- * the instrument switches applied) is recorded onto the video until they press Stop or it ends.
+ * Add music to your video, live: the user uploads a video, presses Record, and melostem's live mix (the song
+ * with the instrument switches applied) is recorded onto the video until they press Stop or it ends.
+ * Recording pauses by itself while the music is gone, and whenever the user presses Pause.
  */
 import type { Engine } from './audio/engine';
 
@@ -10,7 +11,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 
 export function setupReel(engine: Engine) {
   const vid = $<HTMLVideoElement>('reelvid'), out = $<HTMLVideoElement>('reelout');
-  const rec = $<HTMLButtonElement>('reelrec'), stop = $<HTMLButtonElement>('reelstop');
+  const rec = $<HTMLButtonElement>('reelrec'), stop = $<HTMLButtonElement>('reelstop'), pause = $<HTMLButtonElement>('reelpause');
   const keep = $<HTMLInputElement>('reelorig'), dl = $<HTMLAnchorElement>('reeldl');
   const say = (s: string) => { $('reelstatus').textContent = s; };
   const ac = engine.ac;
@@ -43,7 +44,7 @@ export function setupReel(engine: Engine) {
   /** Music is coming through right now (not paused, not still buffering in the AI). */
   const musicOn = () => engine.hasSource && engine.flowing;
   engine.flowListeners.add(() => { void tick(); }); // react the moment the player says the music stopped or started
-  let state: 'off' | 'waiting' | 'recording' | 'paused' = 'off', switching = false;
+  let state: 'off' | 'waiting' | 'recording' | 'paused' = 'off', switching = false, held = false; // held: the user pressed Pause
   let recorded = 0, since = 0; // seconds recorded before the current run, and when that run began
   const total = () => recorded + (state === 'recording' ? (performance.now() - since) / 1000 : 0);
 
@@ -65,8 +66,8 @@ export function setupReel(engine: Engine) {
       $('reelresult').hidden = false;
       say(`Done: ${clock(recorded)} recorded. Preview it below or download it.`);
     };
-    recorded = 0; state = 'waiting'; switching = false;
-    rec.disabled = true; stop.disabled = false; $('reelbox').classList.add('rec');
+    recorded = 0; state = 'waiting'; switching = false; setHeld(false);
+    rec.disabled = true; stop.disabled = false; pause.disabled = false; $('reelbox').classList.add('rec');
     clearInterval(timer); timer = window.setInterval(tick, 50);
     tick();
   };
@@ -74,7 +75,7 @@ export function setupReel(engine: Engine) {
   /** Pauses the video and the recording while the music is gone, and picks both up again when it's back. */
   async function tick() {
     const r = recorder; if (!r || switching) return;
-    const on = musicOn();
+    const on = musicOn() && !held;
     if (state === 'recording' && !on) {
       r.pause(); vid.pause();
       recorded += (performance.now() - since) / 1000; state = 'paused';
@@ -92,7 +93,8 @@ export function setupReel(engine: Engine) {
       }
       since = performance.now(); state = 'recording';
     }
-    say(state === 'recording' ? `● Recording ${clock(total())}. Switch instruments any time, it's all recorded.`
+    say(held ? `Paused at ${clock(total())}. Press Resume to carry on recording.`
+      : state === 'recording' ? `● Recording ${clock(total())}. Switch instruments any time, it's all recorded.`
       : state === 'paused' ? `Paused at ${clock(total())}: waiting for the music. Recording carries on by itself when it's back.`
       : engine.hasSource ? 'Waiting for the music… Recording starts by itself when it comes through.'
       : 'Waiting for music. Press Share audio and play your song; recording starts by itself.');
@@ -105,7 +107,8 @@ export function setupReel(engine: Engine) {
     if (r.state !== 'inactive') r.stop(); else say('Stopped before anything was recorded.');
     r.stream.getVideoTracks().forEach((t) => t.stop());
     recorder = null; state = 'off'; vid.pause();
-    rec.disabled = !vid.src; stop.disabled = true; $('reelbox').classList.remove('rec');
+    setHeld(false);
+    rec.disabled = !vid.src; stop.disabled = true; pause.disabled = true; $('reelbox').classList.remove('rec');
   }
   /** Resolves when the video presents its next frame (i.e. it is really moving on screen). */
   function nextFrame() {
@@ -114,6 +117,11 @@ export function setupReel(engine: Engine) {
       else (vid as HTMLVideoElement).addEventListener('timeupdate', () => res(), { once: true });
     });
   }
+  function setHeld(v: boolean) {
+    held = v; pause.setAttribute('aria-pressed', String(v));
+    pause.textContent = v ? '▶ Resume' : '❚❚ Pause';
+  }
+  pause.onclick = () => { if (recorder) { setHeld(!held); void tick(); } };
   stop.onclick = finish;
   vid.onended = finish;
 }

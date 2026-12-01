@@ -29,9 +29,9 @@ The model (about 126 MB, the fp16 split build from
 use and is cached by the browser. STFT pre-processing and iSTFT post-processing reproduce demucs'
 own `_spec` / `_ispec` in `src/ai/demucs-dsp.ts`.
 
-## Make a reel
+## Add music to your video, live
 
-Upload a video under **Make a reel**, start your song, and press **Record music**. The video plays while melostem records the music you hear (with the instrument switches as they are, changes included) onto it, until you press **Stop recording** or the video ends. If the music stops or is still buffering, the video and the recording pause at the exact moment the sound stops (the player can see the audio that is about to play) and carry on by themselves when it comes back. You can keep the video's own sound mixed in. The reel is recorded in the browser (MediaRecorder: MP4 in Chrome, WebM elsewhere) and never uploaded.
+Upload a video under **Add music to your video, live**, start your song, and press **Record music**. The video plays while melostem records the music you hear (with the instrument switches as they are, changes included) onto it, until you press **Stop recording** or the video ends. **Pause** / **Resume** holds the video and the recording whenever you like. If the music stops or is still buffering, the video and the recording pause at the exact moment the sound stops (the player can see the audio that is about to play) and carry on by themselves when it comes back. You can keep the video's own sound mixed in. The video is recorded in the browser (MediaRecorder: MP4 in Chrome, WebM elsewhere) and never uploaded.
 
 ## Run it
 
