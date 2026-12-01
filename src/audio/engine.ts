@@ -34,8 +34,12 @@ export class Engine {
   readonly analyser = new AnalyserNode(this.ac, { fftSize: 2048, smoothingTimeConstant: 0.25 });
   stems = [true, true, true, true];
   levels = [0, 0, 0, 0];
-  /** performance.now() when music last came out of the AI (any instrument, before the mute switches). */
-  lastSound = 0;
+  /** True while music is actually coming out (any instrument, before the mute switches); false while paused or buffering. */
+  flowing = false;
+  /** performance.now() when `flowing` last changed. */
+  flowChanged = 0;
+  /** Called the moment the music stops or starts again. */
+  readonly flowListeners = new Set<(on: boolean) => void>();
   ai: AiStatus = { state: 'loading', text: 'Getting the AI ready…', progress: 0 };
   onChange: () => void = () => {};
 
@@ -61,9 +65,13 @@ export class Engine {
     this.player = new AudioWorkletNode(this.ac, 'melostem-stem-player', { numberOfInputs: 0, outputChannelCount: [2] });
     this.player.connect(this.out);
     this.player.port.onmessage = (e) => {
+      if (e.data.type === 'flow') {
+        this.flowing = e.data.on; this.flowChanged = performance.now();
+        this.flowListeners.forEach((f) => f(this.flowing));
+        return;
+      }
       if (e.data.type !== 'level') return;
       this.levels = UI_TO_AI.map((a) => e.data.rms[a]);
-      if (e.data.rms.some((r: number) => r > 1e-3)) this.lastSound = performance.now();
       const buffering = !e.data.playing && !!this.source;
       if (buffering !== this.ai.buffering) { this.ai = { ...this.ai, buffering }; this.onChange(); }
     };
@@ -157,7 +165,7 @@ export class Engine {
 
   get hasSource() { return !!this.source; }
   /** A source is connected but no music has come through for a moment (paused, or the AI is still catching up). */
-  get waiting() { return !!this.source && performance.now() - this.lastSound > 800; }
+  get waiting() { return !!this.source && !this.flowing && (this.flowChanged === 0 || performance.now() - this.flowChanged > 500); }
 
   // ---------- instruments ----------
   setStem(i: number, on: boolean) { this.stems[i] = on; this.sendStems(); this.onChange(); }

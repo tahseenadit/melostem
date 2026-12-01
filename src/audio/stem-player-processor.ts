@@ -3,7 +3,11 @@
  * so switching an instrument on or off is instant even though separation runs seconds ahead.
  * Stem order follows HT-Demucs: drums, bass, other, vocals.
  */
-interface Block { data: Float32Array[]; pos: number; len: number }
+interface Block { data: Float32Array[]; pos: number; len: number; loud: Uint8Array }
+
+const FRAME = 128;     // loudness is tracked per 128-sample frame (~3 ms)
+const QUIET = 1e-3;    // -60 dB: below this the mix counts as silent
+const LOOK = 0.3;      // seconds of upcoming audio checked before calling the music "stopped"
 
 const PREBUFFER = 0.3; // seconds of audio queued before playback (re)starts
 
@@ -16,6 +20,7 @@ class StemPlayer extends AudioWorkletProcessor {
   private acc = [0, 0, 0, 0];
   private accN = 0;
   private underruns = 0;
+  private flowing = false;
 
   constructor() {
     super();
@@ -30,13 +35,44 @@ class StemPlayer extends AudioWorkletProcessor {
   private onBlock(d: { type: string; data: Float32Array[] }) {
     if (d.type !== 'stems') return;
     const len = d.data[0].length;
-    this.q.push({ data: d.data, pos: 0, len });
+    // Mark which ~3 ms frames hold sound (all instruments, before the mute switches).
+    const loud = new Uint8Array(Math.ceil(len / FRAME));
+    for (let f = 0; f < loud.length; f++) {
+      const a = f * FRAME, b = Math.min(len, a + FRAME);
+      for (let i = a; i < b && !loud[f]; i++) {
+        let l = 0, r = 0;
+        for (let s = 0; s < 4; s++) { l += d.data[s * 2][i]; r += d.data[s * 2 + 1][i]; }
+        if (Math.abs(l) > QUIET || Math.abs(r) > QUIET) loud[f] = 1;
+      }
+    }
+    this.q.push({ data: d.data, pos: 0, len, loud });
     this.buffered += len;
+  }
+
+  /** Is there sound within the next `samples` samples of the queue? */
+  private soundAhead(samples: number): boolean {
+    let left = samples;
+    for (const b of this.q) {
+      for (let f = Math.floor(b.pos / FRAME); f < b.loud.length && left > 0; f++, left -= FRAME) if (b.loud[f]) return true;
+      if (left <= 0) break;
+    }
+    return false;
+  }
+
+  /**
+   * Music is "flowing" while the player is playing sound. Because the queue holds the audio that is about to
+   * play, it can tell exactly where the sound stops (nothing loud in the next LOOK seconds) and where it starts
+   * again (the very next frame is loud), with no guessing after the fact.
+   */
+  private updateFlow() {
+    const on = this.playing && this.soundAhead(this.flowing ? LOOK * sampleRate : FRAME);
+    if (on !== this.flowing) { this.flowing = on; this.port.postMessage({ type: 'flow', on }); }
   }
 
   process(_in: Float32Array[][], outputs: Float32Array[][]): boolean {
     const out = outputs[0], L = out[0], R = out[1] ?? out[0], n = L.length;
     if (!this.playing && this.buffered >= PREBUFFER * sampleRate) this.playing = true;
+    this.updateFlow();
     for (let s = 0; s < 4; s++) this.cur[s] += (this.gains[s] - this.cur[s]) * 0.08; // ~20 ms ramp
     for (let i = 0; i < n; i++) {
       if (!this.playing) { L[i] = 0; R[i] = 0; continue; }

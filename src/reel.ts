@@ -6,7 +6,6 @@ import type { Engine } from './audio/engine';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
-const GAP_MS = 400; // this long without sound counts as "the music stopped"
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export function setupReel(engine: Engine) {
@@ -42,7 +41,8 @@ export function setupReel(engine: Engine) {
   };
 
   /** Music is coming through right now (not paused, not still buffering in the AI). */
-  const musicOn = () => engine.hasSource && performance.now() - engine.lastSound < GAP_MS;
+  const musicOn = () => engine.hasSource && engine.flowing;
+  engine.flowListeners.add(() => { void tick(); }); // react the moment the player says the music stopped or started
   let state: 'off' | 'waiting' | 'recording' | 'paused' = 'off', switching = false;
   let recorded = 0, since = 0; // seconds recorded before the current run, and when that run began
   const total = () => recorded + (state === 'recording' ? (performance.now() - since) / 1000 : 0);
@@ -79,12 +79,17 @@ export function setupReel(engine: Engine) {
       r.pause(); vid.pause();
       recorded += (performance.now() - since) / 1000; state = 'paused';
     } else if ((state === 'waiting' || state === 'paused') && on) {
-      // Start (or resume) on the first frame the video actually shows, so picture and music move together.
-      switching = true;
-      try { await vid.play(); await nextFrame(); } finally { switching = false; }
-      if (recorder !== r) return; // stopped meanwhile
-      if (!musicOn()) { vid.pause(); return; } // the music dropped out again while the video started
-      if (r.state === 'inactive') r.start(1000); else r.resume();
+      if (r.state === 'paused') {
+        // Resume at once: the paused video is already decoded, so it moves again within a frame, and no music is lost.
+        r.resume(); void vid.play();
+      } else {
+        // First start: begin on the first frame the video actually shows, so picture and music start together.
+        switching = true;
+        try { await vid.play(); await nextFrame(); } finally { switching = false; }
+        if (recorder !== r) return; // stopped meanwhile
+        if (!musicOn()) { vid.pause(); return; } // the music dropped out again while the video started
+        r.start(1000);
+      }
       since = performance.now(); state = 'recording';
     }
     say(state === 'recording' ? `● Recording ${clock(total())}. Switch instruments any time, it's all recorded.`
