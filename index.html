@@ -56,23 +56,30 @@
     <div class="stems" id="stems"></div>
     <p class="hint">Keys: <kbd>V</kbd> karaoke, <kbd>1</kbd>–<kbd>4</kbd> switch an instrument on or off.</p>
   </section>
-  <section class="panel reel" aria-labelledby="reeltitle">
-    <h2 id="reeltitle">Add music to your video, live</h2>
-    <p class="hint">Upload a video, start your song, then press <b>Record music</b>. The video plays and the music you hear, with your instrument switches, is recorded onto it. Pause any time, and press <b>Stop recording</b> when you're done.</p>
-    <div class="reelgrid">
-      <div class="reelbox" id="reelbox"><video id="reelvid" playsinline preload="metadata"></video><span class="reelempty">No video yet</span></div>
-      <div class="reelctl">
-        <div class="row">
-          <label class="btn file">Upload video<input type="file" id="reelfile" accept="video/*" /></label>
-          <button class="primary" id="reelrec" type="button" disabled>● Record music</button>
-          <button id="reelpause" type="button" disabled aria-pressed="false">❚❚ Pause</button>
-          <button id="reelstop" type="button" disabled>Stop recording</button>
+  <section class="panel am" id="am" aria-labelledby="amtitle">
+    <input type="file" id="reelfile" accept="video/*" class="vh" />
+    <label class="amdrop" id="amdrop" for="reelfile">
+      <span class="amicon" aria-hidden="true"><svg viewBox="0 0 48 48"><rect x="4" y="10" width="28" height="28" rx="5"/><path d="M32 20l10-6v20l-10-6z"/><path class="note" d="M17 31V18l9-2v12"/><circle class="note" cx="14.5" cy="31" r="2.6"/><circle class="note" cx="23.5" cy="28" r="2.6"/></svg></span>
+      <span class="amcopy"><span class="amkick">New</span><h2 id="amtitle">Add music to your video, live</h2>
+        <span>Drop a video here or <u>choose one</u>. Play your song, hit record, and what you hear, with your instrument switches, goes straight onto the video.</span></span>
+      <span class="btn primary amcta" aria-hidden="true">Choose video</span>
+    </label>
+    <div class="amstudio" id="amstudio" hidden>
+      <div class="amvid" id="reelbox"><video id="reelvid" playsinline preload="metadata"></video><span class="amlive" aria-hidden="true">● REC</span></div>
+      <div class="amside">
+        <div class="amhead"><h2>Add music to your video, live</h2><label class="linkbtn" for="reelfile">Change video</label></div>
+        <div class="amtimer" id="amtimer" aria-hidden="true">0:00</div>
+        <p id="reelstatus" class="reelstatus" aria-live="polite"></p>
+        <div class="amctl">
+          <button class="amrec" id="reelrec" type="button" disabled aria-label="Record music"><i></i></button>
+          <button class="amround" id="reelpause" type="button" disabled aria-pressed="false" aria-label="Pause">❚❚</button>
+          <button class="amround" id="reelstop" type="button" disabled aria-label="Stop recording">■</button>
+          <span class="amlabels" id="amlabel">Record</span>
         </div>
         <label class="check"><input type="checkbox" id="reelorig" /> Keep the video's own sound too</label>
-        <p id="reelstatus" class="reelstatus" aria-live="polite"></p>
         <div id="reelresult" class="reelresult" hidden>
           <video id="reelout" controls playsinline></video>
-          <a id="reeldl" class="btn primary" download>Download video</a>
+          <div><b>Your video is ready</b><span id="amdur"></span><a id="reeldl" class="btn primary" download>Download video</a></div>
         </div>
       </div>
     </div>

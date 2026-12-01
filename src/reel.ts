@@ -23,8 +23,28 @@ export function setupReel(engine: Engine) {
 
   keep.onchange = () => { orig.gain.value = keep.checked ? 1 : 0; };
 
+  const am = $('am'), drop = $('amdrop'), timerEl = $('amtimer'), label = $('amlabel');
+  /** Shows the state on the section (glow, REC badge, timer colour) and next to the buttons. */
+  const look = () => {
+    am.classList.toggle('rec', state === 'recording' && !held);
+    am.classList.toggle('paused', state !== 'off' && (held || state === 'paused'));
+    timerEl.textContent = clock(total());
+    label.textContent = state === 'off' ? 'Record' : held ? 'Paused' : state === 'recording' ? 'Recording' : 'Waiting for music';
+  };
+
   $<HTMLInputElement>('reelfile').onchange = (e) => {
-    const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
+    const f = (e.target as HTMLInputElement).files?.[0]; if (f) load(f);
+    (e.target as HTMLInputElement).value = '';
+  };
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault(); drop.classList.remove('over');
+    const f = [...(e.dataTransfer?.files ?? [])].find((x) => x.type.startsWith('video/'));
+    if (f) load(f); else say('That file is not a video.');
+  });
+
+  function load(f: File) {
     if (recorder) finish();
     if (url) URL.revokeObjectURL(url);
     url = URL.createObjectURL(f); vid.preload = 'auto'; vid.src = url;
@@ -37,9 +57,10 @@ export function setupReel(engine: Engine) {
       await new Promise((r) => vid.addEventListener('seeked', r, { once: true }));
       rec.disabled = false;
     }, { once: true });
-    $('reelbox').classList.add('has');
-    say(engine.hasSource ? 'Ready. Press Record music when the part of the song you want is playing.' : 'Video loaded. Now share audio and start your song, then press Record music.');
-  };
+    drop.hidden = true; $('amstudio').hidden = false; $('reelresult').hidden = true;
+    recorded = 0; look();
+    say(engine.hasSource ? 'Ready. Press record when the part of the song you want is playing.' : 'Now share audio and start your song, then press record.');
+  }
 
   /** Music is coming through right now (not paused, not still buffering in the AI). */
   const musicOn = () => engine.hasSource && engine.flowing;
@@ -64,10 +85,11 @@ export function setupReel(engine: Engine) {
       outUrl = URL.createObjectURL(blob);
       out.src = outUrl; dl.href = outUrl; dl.download = `melostem-reel.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}`;
       $('reelresult').hidden = false;
-      say(`Done: ${clock(recorded)} recorded. Preview it below or download it.`);
+      $('amdur').textContent = `${clock(recorded)} with your music`;
+      say('Done. Press record again to make another take.');
     };
     recorded = 0; state = 'waiting'; switching = false; setHeld(false);
-    rec.disabled = true; stop.disabled = false; pause.disabled = false; $('reelbox').classList.add('rec');
+    rec.disabled = true; stop.disabled = false; pause.disabled = false; $('reelresult').hidden = true;
     clearInterval(timer); timer = window.setInterval(tick, 50);
     tick();
   };
@@ -93,11 +115,12 @@ export function setupReel(engine: Engine) {
       }
       since = performance.now(); state = 'recording';
     }
-    say(held ? `Paused at ${clock(total())}. Press Resume to carry on recording.`
-      : state === 'recording' ? `● Recording ${clock(total())}. Switch instruments any time, it's all recorded.`
-      : state === 'paused' ? `Paused at ${clock(total())}: waiting for the music. Recording carries on by itself when it's back.`
-      : engine.hasSource ? 'Waiting for the music… Recording starts by itself when it comes through.'
-      : 'Waiting for music. Press Share audio and play your song; recording starts by itself.');
+    look();
+    say(held ? 'Paused. Press play to carry on.'
+      : state === 'recording' ? 'Switch instruments any time, every change is recorded.'
+      : state === 'paused' ? 'The music stopped, so the recording is paused. It carries on by itself when the music is back.'
+      : engine.hasSource ? 'Waiting for the music. Recording starts by itself when it comes through.'
+      : 'Press Share audio and play your song. Recording starts by itself.');
   }
 
   function finish() {
@@ -108,7 +131,7 @@ export function setupReel(engine: Engine) {
     r.stream.getVideoTracks().forEach((t) => t.stop());
     recorder = null; state = 'off'; vid.pause();
     setHeld(false);
-    rec.disabled = !vid.src; stop.disabled = true; pause.disabled = true; $('reelbox').classList.remove('rec');
+    rec.disabled = !vid.src; stop.disabled = true; pause.disabled = true; look();
   }
   /** Resolves when the video presents its next frame (i.e. it is really moving on screen). */
   function nextFrame() {
@@ -119,7 +142,7 @@ export function setupReel(engine: Engine) {
   }
   function setHeld(v: boolean) {
     held = v; pause.setAttribute('aria-pressed', String(v));
-    pause.textContent = v ? '▶ Resume' : '❚❚ Pause';
+    pause.textContent = v ? '▶' : '❚❚'; pause.setAttribute('aria-label', v ? 'Resume' : 'Pause');
   }
   pause.onclick = () => { if (recorder) { setHeld(!held); void tick(); } };
   stop.onclick = finish;
