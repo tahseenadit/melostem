@@ -1,9 +1,11 @@
 import { Engine, STEM_NAMES, type AiStatus } from './audio/engine';
 import { Stage } from './viz/stage';
+import { setupReel } from './reel';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const engine = new Engine();
 const stage = new Stage($<HTMLCanvasElement>('cv'));
+setupReel(engine);
 const status = (s: string) => { $('status').textContent = s; $('status').hidden = !s; };
 
 // ---------- instrument buttons ----------

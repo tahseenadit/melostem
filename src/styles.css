@@ -75,3 +75,22 @@ dialog#guide .small { color: var(--dim); font-size: 14px; margin: 0; }
 @keyframes eq { 0%, 100% { transform: scaleY(.2); } 50% { transform: scaleY(1); } }
 @keyframes loader-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .loader .eq i { animation-duration: 3s; } }
+
+/* reels maker */
+.reel { padding-top: 28px; }
+.reelgrid { display: grid; grid-template-columns: minmax(180px, 300px) 1fr; gap: 18px; align-items: start; }
+@media (max-width: 640px) { .reelgrid { grid-template-columns: 1fr; } }
+.reelbox { position: relative; aspect-ratio: 9 / 16; max-height: 60vh; border-radius: 12px; border: 1px solid var(--line); background: #080606; overflow: hidden; display: grid; place-items: center; }
+.reelbox video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; }
+.reelbox.has video { display: block; }
+.reelbox.has .reelempty { display: none; }
+.reelempty { color: var(--dim); font-size: 14px; }
+.reelbox.rec { border-color: var(--red); box-shadow: 0 0 0 2px var(--red); }
+.reelctl { display: flex; flex-direction: column; gap: 12px; }
+a.btn.primary { background: var(--red); border-color: var(--red); color: #fff; text-decoration: none; align-self: flex-start; }
+.check { display: inline-flex; gap: 8px; align-items: center; color: var(--dim); font-size: 15px; min-height: 32px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--red); }
+.reelstatus { margin: 0; min-height: 1.5em; }
+.reelresult { display: flex; flex-direction: column; gap: 10px; }
+.reelresult[hidden] { display: none; }
+.reelresult video { width: min(100%, 300px); max-height: 50vh; border-radius: 10px; background: #000; }
