@@ -52,6 +52,7 @@ export function setupReel(engine: Engine) {
     rec.disabled = true;
     // Warm the decoder up (play a moment silently, then rewind) so Record starts the video instantly.
     vid.addEventListener('loadeddata', async () => {
+      if (vid.videoWidth && vid.videoHeight) $('reelbox').style.setProperty('--ar', String(vid.videoWidth / vid.videoHeight));
       try { vid.muted = true; await vid.play(); await nextFrame(); } catch { /* fine */ }
       vid.pause(); vid.currentTime = 0; vid.muted = false;
       await new Promise((r) => vid.addEventListener('seeked', r, { once: true }));

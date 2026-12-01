@@ -92,39 +92,42 @@ dialog#guide .small { color: var(--dim); font-size: 14px; margin: 0; }
 .amkick { align-self: flex-start; font: 700 11px Archivo, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #fff; background: #ffffff1a; padding: 2px 8px; border-radius: 99px; }
 .amcta { flex: none; pointer-events: none; }
 @media (max-width: 640px) { .amdrop { flex-wrap: wrap; } .amcta { display: none; } }
-.amstudio { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: start; padding: 18px; border-radius: 16px; border: 1px solid var(--line);
+.amstudio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 280px); gap: 22px; align-items: start; padding: 18px; border-radius: 16px; border: 1px solid var(--line);
   background: linear-gradient(120deg, #221110 0%, #151111 60%); }
-@media (max-width: 640px) { .amstudio { grid-template-columns: 1fr; } }
-.amvid { position: relative; height: min(52vh, 440px); aspect-ratio: 9 / 16; max-width: 100%; border-radius: 12px; overflow: hidden; background: #000; transition: box-shadow .2s; }
+@media (max-width: 760px) { .amstudio { grid-template-columns: 1fr; } }
+.amvid { position: relative; --ar: 1.7778; aspect-ratio: var(--ar); width: min(100%, calc(72vh * var(--ar))); justify-self: center; border-radius: 12px; overflow: hidden; background: #000; transition: box-shadow .2s; }
 .amvid video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .amlive { position: absolute; top: 10px; left: 10px; font: 700 12px Archivo, sans-serif; letter-spacing: .08em; color: #fff; background: var(--red); padding: 3px 9px; border-radius: 99px; opacity: 0; transition: opacity .2s; }
 .am.rec .amvid { box-shadow: 0 0 0 3px var(--red), 0 0 40px #e3262f55; }
 .am.rec .amlive { opacity: 1; animation: blink 1.2s steps(2, start) infinite; }
 .am.paused .amvid { box-shadow: 0 0 0 3px #a99e95; }
 @keyframes blink { to { visibility: hidden; } }
-.amside { display: flex; flex-direction: column; gap: 14px; }
+.amside { display: flex; flex-direction: column; gap: 12px; }
+.amhead h2 { font-size: 22px; }
+.reelstatus { font-size: 14px; }
+.amside .check { font-size: 14px; }
 .amhead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 16px; }
 .amhead h2 { margin: 0; }
-.amtimer { font: 900 clamp(56px, 8vw, 88px)/1 "Big Shoulders Display", Impact, sans-serif; font-variant-numeric: tabular-nums; color: #5c514b; }
+.amtimer { font: 900 48px/1 "Big Shoulders Display", Impact, sans-serif; font-variant-numeric: tabular-nums; color: #5c514b; }
 .am.rec .amtimer { color: var(--ink); }
 .reelstatus { margin: 0; min-height: 1.5em; color: var(--dim); }
-.amctl { display: flex; align-items: center; gap: 14px; }
-.amrec { width: 76px; height: 76px; min-height: 76px; padding: 0; border-radius: 50%; justify-content: center; background: transparent; border: 4px solid var(--ink); }
-.amrec i { width: 54px; height: 54px; border-radius: 50%; background: var(--red); transition: all .2s; }
+.amctl { display: flex; align-items: center; gap: 10px; }
+.amrec { width: 60px; height: 60px; min-height: 60px; padding: 0; border-radius: 50%; justify-content: center; background: transparent; border: 4px solid var(--ink); }
+.amrec i { width: 42px; height: 42px; border-radius: 50%; background: var(--red); transition: all .2s; }
 .amrec:not(:disabled):hover i { box-shadow: 0 0 24px #e3262faa; }
 .am.rec .amrec, .am.paused .amrec { opacity: 1; border-color: var(--red); }
-.am.rec .amrec i { width: 40px; height: 40px; animation: recpulse 1.4s ease-in-out infinite; }
-.am.paused .amrec i { width: 40px; height: 40px; opacity: .45; }
+.am.rec .amrec i { width: 30px; height: 30px; animation: recpulse 1.4s ease-in-out infinite; }
+.am.paused .amrec i { width: 30px; height: 30px; opacity: .45; }
 @keyframes recpulse { 50% { transform: scale(.82); box-shadow: 0 0 28px #e3262fcc; } }
-.amround { width: 56px; height: 56px; min-height: 56px; padding: 0; justify-content: center; border-radius: 50%; font-size: 18px; }
+.amround { width: 46px; height: 46px; min-height: 46px; padding: 0; justify-content: center; border-radius: 50%; font-size: 15px; }
 #reelpause[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 .amlabels { color: var(--dim); font-size: 14px; }
 .check { display: inline-flex; gap: 8px; align-items: center; color: var(--dim); font-size: 15px; min-height: 32px; cursor: pointer; }
 .check input { width: 18px; height: 18px; accent-color: var(--red); }
 a.btn.primary { background: var(--red); border-color: var(--red); color: #fff; text-decoration: none; }
-.reelresult { display: flex; gap: 14px; align-items: center; padding: 12px; border-radius: 12px; background: #0d0a0a; border: 1px solid var(--line); }
+.reelresult { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; background: #0d0a0a; border: 1px solid var(--line); }
 .reelresult[hidden] { display: none; }
-.reelresult video { height: 150px; aspect-ratio: 9 / 16; border-radius: 8px; background: #000; flex: none; }
+.reelresult video { height: 110px; max-width: 100%; border-radius: 8px; background: #000; flex: none; }
 .reelresult div { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .reelresult span { color: var(--dim); font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .am.rec .amlive, .am.rec .amrec i { animation: none; } }
