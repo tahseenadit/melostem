@@ -26,9 +26,17 @@ export function setupReel(engine: Engine) {
     const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
     if (recorder) finish();
     if (url) URL.revokeObjectURL(url);
-    url = URL.createObjectURL(f); vid.src = url; vid.currentTime = 0;
+    url = URL.createObjectURL(f); vid.preload = 'auto'; vid.src = url;
+    if (!origSrc) { origSrc = ac.createMediaElementSource(vid); origSrc.connect(orig); }
+    rec.disabled = true;
+    // Warm the decoder up (play a moment silently, then rewind) so Record starts the video instantly.
+    vid.addEventListener('loadeddata', async () => {
+      try { vid.muted = true; await vid.play(); await nextFrame(); } catch { /* fine */ }
+      vid.pause(); vid.currentTime = 0; vid.muted = false;
+      await new Promise((r) => vid.addEventListener('seeked', r, { once: true }));
+      rec.disabled = false;
+    }, { once: true });
     $('reelbox').classList.add('has');
-    rec.disabled = false;
     say(engine.hasSource ? 'Ready. Press Record music when the part of the song you want is playing.' : 'Video loaded. Now share audio and start your song, then press Record music.');
   };
 
@@ -36,10 +44,9 @@ export function setupReel(engine: Engine) {
     const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
     const cap = (vid as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream;
     if (!type || !cap) { say('This browser cannot record video. Use Chrome or Edge.'); return; }
-    await ac.resume();
-    if (!origSrc) { origSrc = ac.createMediaElementSource(vid); origSrc.connect(orig); }
+    rec.disabled = true; say('Starting…');
+    void ac.resume();
     if (vid.ended || vid.currentTime >= vid.duration - 0.05) vid.currentTime = 0;
-    await vid.play();
     const stream = new MediaStream([...cap.call(vid).getVideoTracks(), ...dest.stream.getAudioTracks()]);
     const chunks: Blob[] = [];
     recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8e6, audioBitsPerSecond: 192e3 });
@@ -52,19 +59,30 @@ export function setupReel(engine: Engine) {
       $('reelresult').hidden = false;
       say(`Done: ${clock((performance.now() - started) / 1000)} recorded. Preview it below or download it.`);
     };
-    recorder.start(1000);
+    // Start recording on the first frame the video actually shows, so picture and music begin together.
+    const r = recorder;
+    await vid.play(); await nextFrame();
+    if (recorder !== r) return; // stopped meanwhile
+    r.start(1000);
     started = performance.now();
-    rec.disabled = true; stop.disabled = false; $('reelbox').classList.add('rec');
+    stop.disabled = false; $('reelbox').classList.add('rec');
     timer = window.setInterval(() => say(`● Recording ${clock((performance.now() - started) / 1000)}. Switch instruments any time, it's all recorded.`), 250);
   };
 
   function finish() {
     if (!recorder) return;
     clearInterval(timer);
-    if (recorder.state !== 'inactive') recorder.stop();
+    if (recorder.state !== 'inactive') recorder.stop(); else say('Stopped before anything was recorded.');
     recorder.stream.getVideoTracks().forEach((t) => t.stop());
     recorder = null; vid.pause();
     rec.disabled = !vid.src; stop.disabled = true; $('reelbox').classList.remove('rec');
+  }
+  /** Resolves when the video presents its next frame (i.e. it is really moving on screen). */
+  function nextFrame() {
+    return new Promise<void>((res) => {
+      if ('requestVideoFrameCallback' in vid) vid.requestVideoFrameCallback(() => res());
+      else (vid as HTMLVideoElement).addEventListener('timeupdate', () => res(), { once: true });
+    });
   }
   stop.onclick = finish;
   vid.onended = finish;
