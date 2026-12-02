@@ -131,3 +131,4 @@ a.btn.primary { background: var(--red); border-color: var(--red); color: #fff; t
 .reelresult div { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .reelresult span { color: var(--dim); font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .am.rec .amlive, .am.rec .amrec i { animation: none; } }
+button[hidden], .linkbtn[hidden], .btn[hidden] { display: none; }

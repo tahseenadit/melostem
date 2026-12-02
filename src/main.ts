@@ -30,6 +30,12 @@ $('share').onclick = async () => {
   } catch (e) { status((e as Error).name === 'NotAllowedError' ? 'Sharing was cancelled.' : (e as Error).message); }
 };
 
+// Phones and tablets: browsers there can't capture other tabs or apps (no getDisplayMedia), so offer files instead.
+if (!navigator.mediaDevices?.getDisplayMedia) {
+  $('share').hidden = true; $('inbtn').hidden = true; $('guidebtn').hidden = true;
+  status("On phones and tablets, browsers can't listen to other apps or tabs, so Share audio isn't available here. Open a song file instead (an MP3 or a video from your phone), or use melostem on a computer to split songs from YouTube or Spotify.");
+}
+
 // ---------- how-to guide ----------
 const guide = $<HTMLDialogElement>('guide'), guideVideo = guide.querySelector('video')!;
 $('guidebtn').onclick = () => { guide.showModal(); guideVideo.play().catch(() => {}); };
