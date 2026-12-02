@@ -89,7 +89,6 @@ dialog#guide .small { color: var(--dim); font-size: 14px; margin: 0; }
 .amicon .note { stroke: #fff; } .amicon circle.note { fill: #fff; stroke: none; }
 .amcopy { flex: 1; display: flex; flex-direction: column; gap: 4px; color: var(--dim); }
 .amcopy h2 { color: var(--ink); font-size: clamp(26px, 3vw, 34px); margin: 0; }
-.amkick { align-self: flex-start; font: 700 11px Archivo, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #fff; background: #ffffff1a; padding: 2px 8px; border-radius: 99px; }
 .amcta { flex: none; pointer-events: none; }
 @media (max-width: 640px) { .amdrop { flex-wrap: wrap; } .amcta { display: none; } }
 .amstudio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(230px, 280px); gap: 22px; align-items: start; padding: 18px; border-radius: 16px; border: 1px solid var(--line);
