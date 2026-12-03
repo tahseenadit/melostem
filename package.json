@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "onnxruntime-web": "1.31.1"
   },
   "devDependencies": {

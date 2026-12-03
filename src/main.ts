@@ -130,3 +130,18 @@ function frame() {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+// ---------- copyright notice before any video download ----------
+{
+  const dlg = $<HTMLDialogElement>('copyright');
+  let pending: HTMLAnchorElement | null = null;
+  for (const id of ['reeldl', 'aidl']) {
+    $(id).addEventListener('click', (e) => {
+      const a = e.currentTarget as HTMLAnchorElement;
+      if (a.dataset.ok) { delete a.dataset.ok; return; } // confirmed: let the download go through
+      e.preventDefault(); pending = a; dlg.showModal();
+    });
+  }
+  $('crcancel').onclick = () => { pending = null; dlg.close(); };
+  $('crok').onclick = () => { dlg.close(); if (pending) { pending.dataset.ok = '1'; pending.click(); pending = null; } };
+}

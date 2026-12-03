@@ -3,7 +3,12 @@
  * with the instrument switches applied) is recorded onto the video until they press Stop or it ends.
  * Recording pauses by itself while the music is gone, and whenever the user presses Pause.
  */
-import type { Engine } from './audio/engine';
+import { STEM_NAMES, type Engine } from './audio/engine';
+import { Capture, ClipMusic, type Segment } from './edit/capture';
+import { analyse } from './edit/analysis';
+import { MotionTracker, decodeVideoAudio } from './edit/video';
+import type { Clip, Switch } from './edit/plan';
+import { setupAiEdit } from './edit/ui';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
@@ -19,9 +24,30 @@ export function setupReel(engine: Engine) {
   engine.out.connect(dest); // what you hear, after the instrument switches
   const orig = ac.createGain(); orig.gain.value = 0; orig.connect(dest); orig.connect(ac.destination);
   let origSrc: MediaElementAudioSourceNode | null = null;
-  let recorder: MediaRecorder | null = null, timer = 0, url = '', outUrl = '';
+  let recorder: MediaRecorder | null = null, timer = 0, url = '', outUrl = '', outType = '';
 
   keep.onchange = () => { orig.gain.value = keep.checked ? 1 : 0; };
+
+  // ---------- what the AI editor needs: the music around the clip, the timeline, switches and movement ----------
+  const capture = new Capture(engine);
+  const motion = new MotionTracker();
+  const ai = setupAiEdit(engine);
+  let file: File | null = null, segs: Segment[] = [], seg: Segment | null = null, userSwitches: Switch[] = [], keptOrig = false;
+  const stemState = (): Omit<Switch, 'at'> => {
+    const o: Record<string, boolean> = {};
+    STEM_NAMES.forEach((n, i) => (o[n.toLowerCase()] = engine.stems[i]));
+    return o;
+  };
+  engine.stemListeners.add(() => { if (state === 'recording' || state === 'paused') userSwitches.push({ at: Math.round(total() * 1000) / 1000, ...stemState() }); });
+  const openSeg = () => { seg = { r0: recorded, r1: recorded, v0: vid.currentTime, f0: engine.nowFrame }; segs.push(seg); };
+  const closeSeg = () => { if (seg) seg.r1 = recorded; seg = null; motion.break(); };
+  const watchMotion = () => {
+    vid.requestVideoFrameCallback((_, meta) => {
+      if (state !== 'recording' && state !== 'paused') return;
+      if (state === 'recording' && seg) motion.add(vid, seg.r0 + meta.mediaTime - seg.v0);
+      watchMotion();
+    });
+  };
 
   const am = $('am'), drop = $('amdrop'), timerEl = $('amtimer'), label = $('amlabel');
   /** Shows the state on the section (glow, REC badge, timer colour) and next to the buttons. */
@@ -46,6 +72,7 @@ export function setupReel(engine: Engine) {
 
   function load(f: File) {
     if (recorder) finish();
+    file = f; ai.reset();
     if (url) URL.revokeObjectURL(url);
     url = URL.createObjectURL(f); vid.preload = 'auto'; vid.src = url;
     if (!origSrc) { origSrc = ac.createMediaElementSource(vid); origSrc.connect(orig); }
@@ -84,12 +111,14 @@ export function setupReel(engine: Engine) {
       const blob = new Blob(chunks, { type: type.split(';')[0] });
       if (outUrl) URL.revokeObjectURL(outUrl);
       outUrl = URL.createObjectURL(blob);
+      outType = type;
       out.src = outUrl; dl.href = outUrl; dl.download = `melostem-reel.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}`;
       $('reelresult').hidden = false;
       $('amdur').textContent = `${clock(recorded)} with your music`;
       say('Done. Press record again to make another take.');
     };
     recorded = 0; state = 'waiting'; switching = false; setHeld(false);
+    segs = []; seg = null; userSwitches = []; motion.reset(); keptOrig = keep.checked; ai.reset();
     rec.disabled = true; stop.disabled = false; pause.disabled = false; $('reelresult').hidden = true;
     clearInterval(timer); timer = window.setInterval(tick, 50);
     tick();
@@ -102,10 +131,11 @@ export function setupReel(engine: Engine) {
     if (state === 'recording' && !on) {
       r.pause(); vid.pause();
       recorded += (performance.now() - since) / 1000; state = 'paused';
+      closeSeg();
     } else if ((state === 'waiting' || state === 'paused') && on) {
       if (r.state === 'paused') {
         // Resume at once: the paused video is already decoded, so it moves again within a frame, and no music is lost.
-        r.resume(); void vid.play();
+        r.resume(); void vid.play(); openSeg();
       } else {
         // First start: begin on the first frame the video actually shows, so picture and music start together.
         switching = true;
@@ -113,6 +143,7 @@ export function setupReel(engine: Engine) {
         if (recorder !== r) return; // stopped meanwhile
         if (!musicOn()) { vid.pause(); return; } // the music dropped out again while the video started
         r.start(1000);
+        capture.startRec(); openSeg(); userSwitches = [{ at: 0, ...stemState() }]; watchMotion();
       }
       since = performance.now(); state = 'recording';
     }
@@ -127,12 +158,30 @@ export function setupReel(engine: Engine) {
   function finish() {
     const r = recorder; if (!r) return;
     clearInterval(timer);
-    if (state === 'recording') recorded += (performance.now() - since) / 1000;
+    if (state === 'recording') { recorded += (performance.now() - since) / 1000; closeSeg(); }
+    const R = recorded, clipSegs = segs, sw = userSwitches;
     if (r.state !== 'inactive') r.stop(); else say('Stopped before anything was recorded.');
     r.stream.getVideoTracks().forEach((t) => t.stop());
     recorder = null; state = 'off'; vid.pause();
     setHeld(false);
     rec.disabled = !vid.src; stop.disabled = true; pause.disabled = true; look();
+    if (R >= 1 && clipSegs.length) void keepClip(R, clipSegs, sw);
+    else void capture.stopRec().then(() => capture.release());
+  }
+
+  /** After Stop: wait for the music after the clip, lay it out on the clip's timeline, then empty the memory. */
+  async function keepClip(R: number, clipSegs: Segment[], sw: Switch[]) {
+    ai.preparing();
+    await capture.stopRec();
+    const music = new ClipMusic(capture, clipSegs, R);
+    capture.release();
+    const clip: Clip = {
+      R, music, segments: clipSegs, userSwitches: sw,
+      analysis: analyse(music.ch, music.sr, -music.pre),
+      motion: [...motion.samples], cuts: motion.cuts(),
+      origAudio: keptOrig && file ? await decodeVideoAudio(file, music.sr) : null,
+    };
+    ai.ready(clip, url, () => ({ url: outUrl, type: outType }));
   }
   /** Resolves when the video presents its next frame (i.e. it is really moving on screen). */
   function nextFrame() {

@@ -40,6 +40,12 @@ export class Engine {
   flowChanged = 0;
   /** Called the moment the music stops or starts again. */
   readonly flowListeners = new Set<(on: boolean) => void>();
+  /** Called with each captured chunk of separated audio (8 channels: drums, bass, other, vocals × L/R), stamped with the audio clock. */
+  onCapture: ((frame: number, data: Float32Array[]) => void) | null = null;
+  /** Called when a source starts (true) or stops (false). */
+  readonly sourceListeners = new Set<(on: boolean) => void>();
+  /** Called whenever an instrument switch changes. */
+  readonly stemListeners = new Set<() => void>();
   ai: AiStatus = { state: 'loading', text: 'Getting the AI ready…', progress: 0 };
   onChange: () => void = () => {};
 
@@ -70,6 +76,7 @@ export class Engine {
         this.flowListeners.forEach((f) => f(this.flowing));
         return;
       }
+      if (e.data.type === 'cap') { this.onCapture?.(e.data.frame, e.data.data); return; }
       if (e.data.type !== 'level') return;
       this.levels = UI_TO_AI.map((a) => e.data.rms[a]);
       const buffering = !e.data.playing && !!this.source;
@@ -152,14 +159,17 @@ export class Engine {
     this.source = node; this.stream = stream;
     node.connect(this.input);
     this.restartAi();
+    this.sourceListeners.forEach((f) => f(true));
     this.onChange();
   }
 
   stopSource() {
     this.source?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
+    const had = !!this.source;
     this.source = undefined; this.stream = undefined;
     this.restartAi();
+    if (had) this.sourceListeners.forEach((f) => f(false));
     this.onChange();
   }
 
@@ -168,7 +178,11 @@ export class Engine {
   get waiting() { return !!this.source && !this.flowing && (this.flowChanged === 0 || performance.now() - this.flowChanged > 500); }
 
   // ---------- instruments ----------
-  setStem(i: number, on: boolean) { this.stems[i] = on; this.sendStems(); this.onChange(); }
+  setStem(i: number, on: boolean) { this.stems[i] = on; this.sendStems(); this.stemListeners.forEach((f) => f()); this.onChange(); }
+  /** Turn capturing of the separated audio on or off. */
+  setCapture(on: boolean) { void this.ready.then(() => this.player?.port.postMessage({ capture: on })); }
+  /** The audio clock right now, in samples (matches the frames stamped on captured chunks). */
+  get nowFrame() { return Math.round(this.ac.currentTime * this.ac.sampleRate); }
 
   private sendStems() {
     const g = [0, 0, 0, 0];

@@ -82,6 +82,29 @@
           <div><b>Your video is ready</b><span id="amdur"></span><a id="reeldl" class="btn primary" download>Download video</a></div>
         </div>
       </div>
+      <div class="aiedit" id="aiedit" hidden>
+        <div class="aihead"><h3>✨ Fine-tune with AI</h3><span>An AI agent looks at your video and the music around it, then lines them up: beats on the action, a clean start and end, instruments switched where it helps.</span></div>
+        <div class="aiform">
+          <input id="aigoal" type="text" placeholder="Optional: what should it aim for? e.g. land the drop on the jump, no vocals while people talk" />
+          <div class="row">
+            <select id="aiprov" aria-label="AI provider"></select>
+            <input id="aikey" type="password" autocomplete="off" spellcheck="false" aria-label="API key" />
+            <label class="check"><input type="checkbox" id="airemember" /> Remember on this computer</label>
+            <button class="primary" id="aigo" type="button" disabled>Fine-tune with AI</button>
+          </div>
+          <p class="small">Uses your own API key and calls the provider straight from your browser. Only music measurements (numbers) and a few still frames are sent, never audio. A remembered key can be read by anyone using this computer.</p>
+        </div>
+        <ol id="ailog" class="ailog" aria-live="polite"></ol>
+        <div id="aiask" class="aiask" hidden>
+          <p id="aiq"></p>
+          <div class="row" id="aiopts"></div>
+          <div class="row"><input id="aians" type="text" placeholder="Or type your answer" /><button id="aisend" type="button">Answer</button></div>
+        </div>
+        <div id="aiout" class="aiout" hidden>
+          <div class="aividwrap"><video id="aivid" controls playsinline></video><div class="bar"><i id="aibar2"></i></div></div>
+          <div><b>AI edit</b><span id="aisum"></span><a id="aidl" class="btn primary" download>Download AI edit</a></div>
+        </div>
+      </div>
     </div>
   </section>
   <dialog id="guide" aria-labelledby="guidetitle">
@@ -94,6 +117,12 @@
       <li>Give the AI a few seconds to start, then switch the vocals, drums, bass and other parts on or off.</li>
     </ol>
     <p class="small">The YouTube tab goes quiet while it's shared, so you only hear melostem's version. To stop, press <b>Stop</b> or <b>Stop sharing</b> at the top of the browser.</p>
+  </dialog>
+  <dialog id="copyright" aria-labelledby="crtitle">
+    <h2 id="crtitle">Before you download</h2>
+    <p>melostem does not hold any liability for copyright violations. The music in this video may be protected by copyright, and sharing or publishing it may require permission from the rights holders.</p>
+    <p>Please take caution when using this video, and make sure you have the right to use the music before you post or share it.</p>
+    <div class="row"><button type="button" id="crcancel">Cancel</button><button type="button" class="primary" id="crok">I understand, download</button></div>
   </dialog>
   <footer>AI model: <a href="https://github.com/facebookresearch/demucs">HT-Demucs</a> by Meta AI (MIT), web build by <a href="https://huggingface.co/monteslu/htdemucs-web-onnx">monteslu</a>.</footer>
   <script type="module" src="/src/main.ts"></script>

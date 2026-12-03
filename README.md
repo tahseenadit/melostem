@@ -33,6 +33,10 @@ own `_spec` / `_ispec` in `src/ai/demucs-dsp.ts`.
 
 Upload a video under **Add music to your video, live**, start your song, and press **Record music**. The video plays while melostem records the music you hear (with the instrument switches as they are, changes included) onto it, until you press **Stop recording** or the video ends. **Pause** / **Resume** holds the video and the recording whenever you like. If the music stops or is still buffering, the video and the recording pause at the exact moment the sound stops (the player can see the audio that is about to play) and carry on by themselves when it comes back. You can keep the video's own sound mixed in. The video is recorded in the browser (MediaRecorder: MP4 in Chrome, WebM elsewhere) and never uploaded.
 
+### Fine-tune with AI
+
+After a recording, **Fine-tune with AI** hands the clip to an AI agent (Claude, with your own API key; OpenAI and Gemini are planned). While audio is shared, melostem keeps a rolling 3-second memory of the separated music; when you record it keeps that lead-in, the recording, and 3 seconds after Stop, so the agent can shift the music against the picture. The agent sees still frames and music measurements (beats, tempo, loudness per instrument, where the voice sings, and the video's cuts and movement peaks), never audio. It works in rounds with tools (`get_frames`, `get_music`, `try_edit`, `ask_user`, `finish`), at most 8, then melostem rebuilds the video with its plan: music offset, trims and instrument switches. The key is used from the browser straight to the provider and is only stored if you tick "Remember on this computer". Every download shows a copyright notice first. Code: `src/edit/`.
+
 ## Run it
 
 ```bash

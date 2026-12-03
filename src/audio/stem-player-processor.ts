@@ -7,6 +7,7 @@ interface Block { data: Float32Array[]; pos: number; len: number; loud: Uint8Arr
 
 const FRAME = 128;     // loudness is tracked per 128-sample frame (~3 ms)
 const QUIET = 1e-3;    // -60 dB: below this the mix counts as silent
+const CAP = 8192;      // samples per capture chunk (~0.19 s)
 const LOOK = 0.3;      // seconds of upcoming audio checked before calling the music "stopped"
 
 const PREBUFFER = 0.3; // seconds of audio queued before playback (re)starts
@@ -21,6 +22,12 @@ class StemPlayer extends AudioWorkletProcessor {
   private accN = 0;
   private underruns = 0;
   private flowing = false;
+  // Capture: a copy of every separated sample that plays (before the mute switches), sent to the page in chunks
+  // stamped with the audio clock (currentFrame), so the page can keep a short rolling memory and edit clips later.
+  private capture = false;
+  private cap: Float32Array[] | null = null;
+  private capFrame = 0;
+  private capN = 0;
 
   constructor() {
     super();
@@ -28,6 +35,7 @@ class StemPlayer extends AudioWorkletProcessor {
       const d = e.data;
       if (d.port) (d.port as MessagePort).onmessage = (m: MessageEvent) => this.onBlock(m.data);
       if (d.gains) this.gains = d.gains.slice();
+      if (typeof d.capture === 'boolean') { this.capture = d.capture; if (!d.capture) { this.flushCap(); } }
       if (d.type === 'reset') { this.q = []; this.buffered = 0; this.playing = false; }
     };
   }
@@ -47,6 +55,21 @@ class StemPlayer extends AudioWorkletProcessor {
     }
     this.q.push({ data: d.data, pos: 0, len, loud });
     this.buffered += len;
+  }
+
+  private flushCap() {
+    if (this.cap && this.capN > 0) {
+      const data = this.cap.map((a) => a.slice(0, this.capN));
+      this.port.postMessage({ type: 'cap', frame: this.capFrame, data }, data.map((a) => a.buffer));
+    }
+    this.cap = null; this.capN = 0;
+  }
+
+  private capSample(b: Block, frame: number) {
+    if (this.cap && this.capFrame + this.capN !== frame) this.flushCap(); // keep each chunk contiguous in time
+    if (!this.cap) { this.cap = Array.from({ length: 8 }, () => new Float32Array(CAP)); this.capFrame = frame; this.capN = 0; }
+    for (let c = 0; c < 8; c++) this.cap[c][this.capN] = b.data[c][b.pos];
+    if (++this.capN === CAP) this.flushCap();
   }
 
   /** Is there sound within the next `samples` samples of the queue? */
@@ -78,6 +101,7 @@ class StemPlayer extends AudioWorkletProcessor {
       if (!this.playing) { L[i] = 0; R[i] = 0; continue; }
       const b = this.q[0];
       if (!b) { this.playing = false; this.underruns++; L[i] = 0; R[i] = 0; continue; }
+      if (this.capture) this.capSample(b, currentFrame + i);
       let l = 0, r = 0;
       for (let s = 0; s < 4; s++) {
         const sl = b.data[s * 2][b.pos], sr = b.data[s * 2 + 1][b.pos];
