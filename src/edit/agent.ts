@@ -25,8 +25,12 @@ An edit ("plan") has:
 - offset: seconds the music is moved against the picture. +0.4 means a beat that was recorded at video time 5.4 is now heard at 5.0. Keep it small unless there's a clear reason.
 - trim_start / trim_end: seconds cut from the start / end of the video.
 - switches: instrument changes over video time, e.g. [{"at":0,"vocals":true,"drums":true,"bass":true,"other":true},{"at":7.2,"vocals":false}]. Instruments not mentioned keep their state. Start from the user's own switches unless their goal or the video clearly calls for something else.
+- music_cuts: stretches of MUSIC time to skip, e.g. [[3.1, 18.4]]. Use them to remove an advert that played in the middle of the song, a dropout or glitch, or any part that doesn't belong. The music after a cut follows on with a short crossfade; the video is not cut. Cutting music uses up music from the tail, so check music_runs_out in try_edit and trim the end or fade out if needed. Place cut edges on beats where you can so the join stays in rhythm.
+- effects: {"reverb":0..1, "lofi":0..1, "fade_in":seconds, "fade_out":seconds}. reverb adds a room/hall (0.2 subtle, 0.5 dreamy, 0.8 huge). lofi makes it muffled, crunchy and warm with vinyl crackle (0.3 light, 0.6 classic lo-fi, 0.9 heavy). Only use reverb or lofi when the user's goal asks for that kind of sound or you have asked them. Fades make the start and end smooth: use a short fade_in (0.1–0.5 s) unless the video starts exactly on a strong beat, and a fade_out (0.5–2 s) unless it ends on a hit.
 
-What makes a good edit: strong moments in the video (hard cuts, the biggest movements) land on strong beats; the video starts and ends at musically natural points (on a beat, not in the middle of a sung word); vocals don't fight with people talking in the video; nothing feels random. The user's goal, if given, comes first.
+What makes a good edit: strong moments in the video (hard cuts, the biggest movements) land on strong beats; the video starts and ends at musically natural points (on a beat, not in the middle of a sung word) with smooth fades; no adverts, dropouts or glitches are heard; vocals don't fight with people talking in the video; nothing feels random. The user's goal, if given, comes first.
+
+Spotting problems: the overview lists dropouts (short silences in the middle of the music) and sudden_changes (the sound changes character abruptly, which is how an advert starting or ending usually looks: different tempo, instruments and loudness, often a talking voice). Check suspicious stretches with get_music before cutting, and cut from where the song stops to where it resumes.
 
 How to work: read the overview, look closer only where it matters (get_frames, get_music), use try_edit to check how moments line up with beats (off_by_ms near 0 is good; within about 40 ms looks in sync), refine, then call finish. Use ask_user only for a real matter of taste, at most once. Be efficient: aim to finish within 5 tool rounds. In finish, write the summary for a non-technical user in one or two plain sentences.`;
 
@@ -45,7 +49,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'try_edit',
-    description: 'Checks an edit without rendering it: final length, which video moments land on which beats (off_by_ms), when singing is heard, and instrument states. Returns notes if anything had to be clamped.',
+    description: 'Checks an edit without rendering it: final length, which video moments land on which beats (off_by_ms), when singing is heard, where music cuts join, dropouts still heard, whether the music runs out, instruments and effects. Returns notes if anything had to be clamped.',
     input_schema: planSchema(),
   },
   {
@@ -62,7 +66,9 @@ const TOOLS: Tool[] = [
 
 function planSchema(): Tool['input_schema'] {
   const sw = { type: 'object', properties: { at: { type: 'number' }, vocals: { type: 'boolean' }, drums: { type: 'boolean' }, bass: { type: 'boolean' }, other: { type: 'boolean' } }, required: ['at'], additionalProperties: false };
-  return { type: 'object', properties: { offset: { type: 'number' }, trim_start: { type: 'number' }, trim_end: { type: 'number' }, switches: { type: 'array', items: sw } }, required: ['offset', 'trim_start', 'trim_end', 'switches'], additionalProperties: false };
+  const fx = { type: 'object', properties: { reverb: { type: 'number' }, lofi: { type: 'number' }, fade_in: { type: 'number' }, fade_out: { type: 'number' } }, required: ['reverb', 'lofi', 'fade_in', 'fade_out'], additionalProperties: false };
+  const cuts = { type: 'array', description: 'Music-time stretches to skip, each [start, end].', items: { type: 'array', items: { type: 'number' } } };
+  return { type: 'object', properties: { offset: { type: 'number' }, trim_start: { type: 'number' }, trim_end: { type: 'number' }, switches: { type: 'array', items: sw }, music_cuts: cuts, effects: fx }, required: ['offset', 'trim_start', 'trim_end', 'switches', 'music_cuts', 'effects'], additionalProperties: false };
 }
 
 export interface AgentIO {
@@ -140,7 +146,7 @@ export async function runAgent(apiKey: string, clip: Clip, frames: FrameGrabber,
       case 'try_edit': {
         const { plan, notes } = validate(clip, input as Partial<Plan>);
         lastPlan = plan;
-        io.step(`Trying an edit: music ${plan.offset >= 0 ? '+' : ''}${plan.offset.toFixed(2)} s, trim ${plan.trim_start.toFixed(1)} s / ${plan.trim_end.toFixed(1)} s`);
+        io.step(describe(plan));
         return JSON.stringify({ notes, plan, result: report(clip, plan) });
       }
       case 'ask_user': {
@@ -175,4 +181,15 @@ async function firstMessage(c: Clip, frames: FrameGrabber, goal: string): Promis
     content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await frames.grab(t, 384) } });
   }
   return content;
+}
+
+/** One line for the progress log, in plain words. */
+function describe(p: Plan): string {
+  const bits = [`music ${p.offset >= 0 ? '+' : ''}${p.offset.toFixed(2)} s`];
+  if (p.trim_start || p.trim_end) bits.push(`trim ${p.trim_start.toFixed(1)} s / ${p.trim_end.toFixed(1)} s`);
+  if (p.music_cuts.length) bits.push(`${p.music_cuts.length} music cut${p.music_cuts.length > 1 ? 's' : ''}`);
+  if (p.effects.reverb) bits.push(`reverb ${Math.round(p.effects.reverb * 100)}%`);
+  if (p.effects.lofi) bits.push(`lo-fi ${Math.round(p.effects.lofi * 100)}%`);
+  if (p.effects.fade_in || p.effects.fade_out) bits.push(`fades ${p.effects.fade_in.toFixed(1)} s / ${p.effects.fade_out.toFixed(1)} s`);
+  return `Trying an edit: ${bits.join(', ')}`;
 }

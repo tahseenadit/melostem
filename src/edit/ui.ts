@@ -6,6 +6,7 @@ import type { Engine } from '../audio/engine';
 import { PROVIDERS } from './providers';
 import { mix, type Clip } from './plan';
 import { renderVideo } from './render';
+import { applyEffects } from './effects';
 import { FrameGrabber } from './video';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -29,6 +30,12 @@ export function setupAiEdit(_engine: Engine) {
     localStorage.removeItem(KEY(prov.value)); sessionStorage.removeItem(KEY(prov.value));
     if (key.value.trim()) (remember.checked ? localStorage : sessionStorage).setItem(KEY(prov.value), key.value.trim());
   };
+  const keyLink = $<HTMLAnchorElement>('aikeylink');
+  const showKeyHelp = () => {
+    const p = PROVIDERS.find((x) => x.id === prov.value);
+    keyLink.href = p?.keyUrl ?? '#'; keyLink.textContent = `Open the ${p?.short ?? 'provider'} key page`;
+  };
+  prov.addEventListener('change', showKeyHelp); showKeyHelp();
   prov.onchange = loadKey; remember.onchange = saveKey; key.onchange = saveKey;
   loadKey();
 
@@ -61,7 +68,8 @@ export function setupAiEdit(_engine: Engine) {
       const { runAgent } = await import('./agent'); // the AI client loads only when it's used
       const res = await runAgent(apiKey, clip, frames, $<HTMLInputElement>('aigoal').value, { step, ask, signal: abort.signal });
       step(`Plan ready after ${res.rounds} round${res.rounds > 1 ? 's' : ''}. Building the video…`, 'ok');
-      const [L, R] = mix(clip, res.plan);
+      const [dryL, dryR] = mix(clip, res.plan);
+      const [L, R] = await applyEffects(dryL, dryR, clip.music.sr, res.plan.effects);
       const length = clip.R - res.plan.trim_start - res.plan.trim_end;
       const { url, type } = recorded();
       outBox.hidden = false; outBox.classList.add('rendering'); $('aisum').textContent = res.summary;

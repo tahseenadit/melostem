@@ -85,13 +85,23 @@
       <div class="aiedit" id="aiedit" hidden>
         <div class="aihead"><h3>✨ Fine-tune with AI</h3><span>An AI agent looks at your video and the music around it, then lines them up: beats on the action, a clean start and end, instruments switched where it helps.</span></div>
         <div class="aiform">
-          <input id="aigoal" type="text" placeholder="Optional: what should it aim for? e.g. land the drop on the jump, no vocals while people talk" />
+          <input id="aigoal" type="text" placeholder="Optional: what should it aim for? e.g. land the drop on the jump, make it lo-fi, cut the advert, smooth ending" />
           <div class="row">
             <select id="aiprov" aria-label="AI provider"></select>
             <input id="aikey" type="password" autocomplete="off" spellcheck="false" aria-label="API key" />
             <label class="check"><input type="checkbox" id="airemember" /> Remember on this computer</label>
             <button class="primary" id="aigo" type="button" disabled>Fine-tune with AI</button>
           </div>
+          <details class="keyhelp">
+            <summary>Don't have an API key? Get one in 2 minutes</summary>
+            <ol>
+              <li><a id="aikeylink" class="btn primary" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Open the Claude key page</a></li>
+              <li>Sign in or create a free account (it opens in a new tab).</li>
+              <li>Add a little credit under Billing if you haven't yet. Each AI edit costs a few cents.</li>
+              <li>Press <b>Create Key</b>, give it a name like "melostem", and copy it.</li>
+              <li>Come back here and paste it into the API key box.</li>
+            </ol>
+          </details>
           <p class="small">Uses your own API key and calls the provider straight from your browser. Only music measurements (numbers) and a few still frames are sent, never audio. A remembered key can be read by anyone using this computer.</p>
         </div>
         <ol id="ailog" class="ailog" aria-live="polite"></ol>

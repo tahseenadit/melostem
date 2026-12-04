@@ -13,6 +13,8 @@ export interface MusicAnalysis {
   beats: { t: number; s: number }[]; // strong onsets (s = 0..1 strength)
   bpm: number | null;
   vocals: [number, number][];       // stretches where the voice sings
+  dropouts: [number, number][];     // short silent gaps in the middle of the music (glitches, buffering)
+  changes: { t: number; score: number }[]; // sudden changes in sound (e.g. an advert starting or ending)
 }
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
@@ -85,7 +87,33 @@ export function analyse(ch: Float32Array[], sr: number, t0: number): MusicAnalys
       start = -1;
     }
   }
-  return { t0, rms, onset, beats, bpm, vocals };
+  // Dropouts: the whole mix falls silent for 80 ms or more while there is music on both sides.
+  const mixAt = (k: number) => rms.drums[k] + rms.bass[k] + rms.other[k] + rms.vocals[k];
+  const dropouts: [number, number][] = [];
+  let ds = -1;
+  for (let k = 0; k < n; k++) {
+    const quiet = mixAt(k) < 0.0015;
+    if (quiet && ds < 0) ds = k;
+    if (!quiet && ds >= 0) {
+      if (k - ds >= 8 && ds > 0) dropouts.push([r3(t0 + ds * HOP), r3(t0 + k * HOP)]);
+      ds = -1;
+    }
+  }
+
+  // Sudden changes: the balance of instruments over the second before vs the second after differs a lot.
+  const W2 = 100, prof = (a: number, b: number) => STEMS.map((name) => {
+    let e = 0; for (let k = a; k < b; k++) e += rms[name][k]; return Math.log10(e / Math.max(1, b - a) + 1e-4);
+  });
+  const raw: { t: number; score: number }[] = [];
+  for (let k = W2; k + W2 <= n; k += 10) {
+    const x = prof(k - W2, k), y = prof(k, k + W2);
+    raw.push({ t: r3(t0 + k * HOP), score: Math.sqrt(x.reduce((acc, v, i) => acc + (v - y[i]) ** 2, 0)) });
+  }
+  const changes = raw.filter((c, i) => c.score > 0.6 && (raw[i - 1]?.score ?? 0) <= c.score && (raw[i + 1]?.score ?? 0) < c.score)
+    .sort((a, b) => b.score - a.score).filter((c, i, arr) => arr.findIndex((d) => Math.abs(d.t - c.t) < 2) === i).slice(0, 6)
+    .map((c) => ({ t: c.t, score: Math.round(c.score * 100) / 100 })).sort((a, b) => a.t - b.t);
+
+  return { t0, rms, onset, beats, bpm, vocals, dropouts, changes };
 }
 
 /** Loudness of each instrument and of the whole mix (0..1-ish) averaged over [a, b). */
@@ -112,6 +140,8 @@ export function overview(m: MusicAnalysis, a: number, b: number, step: number) {
     bpm: m.bpm,
     beats: m.beats.filter((x) => x.t >= a && x.t < b),
     vocals: m.vocals.filter(([s, e]) => e > a && s < b),
+    dropouts: m.dropouts.filter(([s, e]) => e > a && s < b),
+    sudden_changes: m.changes.filter((c) => c.t >= a && c.t < b),
     energy,
   };
 }
