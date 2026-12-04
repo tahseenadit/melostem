@@ -34,7 +34,7 @@ const TOOLS: Tool[] = [
   {
     name: 'get_frames',
     description: 'Still frames of the video between two recording times (inclusive), evenly spaced. Use to find exact moments (a jump, a cut, someone talking).',
-    input_schema: { type: 'object', properties: { start: { type: 'number' }, end: { type: 'number' }, count: { type: 'integer', minimum: 1, maximum: 8 } }, required: ['start', 'end', 'count'], additionalProperties: false },
+    input_schema: { type: 'object', properties: { start: { type: 'number' }, end: { type: 'number' }, count: { type: 'integer', description: 'How many frames, 1 to 8.' } }, required: ['start', 'end', 'count'], additionalProperties: false },
     strict: true,
   },
   {
