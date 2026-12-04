@@ -1,6 +1,7 @@
 /**
  * An edit of a recorded clip: shift the music against the picture, trim the start/end, switch instruments at
- * chosen moments, cut bad stretches out of the music (adverts, dropouts), and add effects (reverb, lo-fi, fades).
+ * chosen moments, cover bad stretches of the music (adverts, dropouts) with music copied from just before or after
+ * them, and add effects (reverb, lo-fi, fades).
  * Video times are on the recording's timeline (seconds, 0 = first recorded frame); music times are on the same
  * clock as recorded, extended into the captured lead-in (< 0) and tail (> R).
  */
@@ -17,6 +18,8 @@ export interface Effects {
   fade_in: number;
   fade_out: number;
 }
+/** Replace music time start..end with the music just before it (or just after it), joined with crossfades. */
+export interface Fill { start: number; end: number; fill_from: 'before' | 'after' }
 export interface Plan {
   /** Seconds the music is moved: +0.4 means you hear the music 0.4 s earlier than when it was recorded. */
   offset: number;
@@ -24,8 +27,8 @@ export interface Plan {
   trim_end: number;
   /** Instrument changes over video time; anything not mentioned keeps its previous state. */
   switches: Switch[];
-  /** Stretches of music time to skip (adverts, dropouts, glitches). The music after a cut follows on smoothly. */
-  music_cuts: [number, number][];
+  /** Stretches of music to cover (adverts, dropouts, glitches) with the same length of music copied from before or after. */
+  music_fills: Fill[];
   effects: Effects;
 }
 
@@ -43,36 +46,42 @@ export interface Clip {
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 export const NO_EFFECTS: Effects = { reverb: 0, lofi: 0, fade_in: 0, fade_out: 0 };
-const XF = 0.03; // crossfade at music cuts, seconds
+const XF = 0.06; // crossfade at every join of a fill, seconds
 
-/** Range the shift may take so the music still covers the whole (trimmed) video, ignoring cuts. */
+/** Range the shift may take so the music still covers the whole (trimmed) video. */
 export function offsetRange(c: Clip, p: Pick<Plan, 'trim_start' | 'trim_end'>): [number, number] {
   return [r3(-c.music.pre - p.trim_start), r3(c.music.post + p.trim_end)];
 }
 
-/** Music time heard at output time t (0 = first frame of the edited video). */
+/** Music time heard at output time t (0 = first frame of the edited video), before fills. */
 export function musicAt(p: Plan, t: number): number {
-  const m0 = p.trim_start + p.offset;
-  let m = m0 + t;
-  for (const [a, b] of p.music_cuts) {
-    if (b <= m0) continue; // cut entirely before the music we use
-    if (m >= a) m += b - Math.max(a, m0); else break;
-  }
-  return m;
+  return p.trim_start + p.offset + t;
 }
 
-/** Output time at which music time m is heard, or null if it's cut out or outside the edit. */
+/** Output time at which music time m is heard, or null if it's outside the edit. */
 export function outputTimeOf(c: Clip, p: Plan, m: number): number | null {
-  const m0 = p.trim_start + p.offset;
-  if (m < m0) return null;
-  let skipped = 0;
-  for (const [a, b] of p.music_cuts) {
-    if (b <= m0) continue;
-    if (m >= Math.max(a, m0) && m < b) return null;
-    if (m >= b) skipped += b - Math.max(a, m0);
+  const t = m - p.trim_start - p.offset, D = c.R - p.trim_start - p.trim_end;
+  return t >= 0 && t <= D ? t : null;
+}
+
+/** A stretch of music time a..b that plays the music from a + d instead. */
+export interface Run { a: number; b: number; d: number }
+
+/**
+ * The fills as runs. A fill longer than the music available on its side is filled by repeating that music, in
+ * pieces as long as what's available.
+ */
+export function fillRuns(c: Clip, p: Plan): Run[] {
+  const lo = -c.music.pre, hi = c.R + c.music.post, out: Run[] = [];
+  for (const f of p.music_fills) {
+    const L = f.end - f.start, A = f.fill_from === 'before' ? Math.min(L, f.start - lo) : Math.min(L, hi - f.end);
+    if (A < 0.05) continue;
+    for (let k = 0, t = f.start; t < f.end - 1e-9; k++, t += A) {
+      const d = f.fill_from === 'before' ? -(k + 1) * A : f.end - f.start - k * A;
+      out.push({ a: t, b: Math.min(f.end, t + A), d });
+    }
   }
-  const t = m - m0 - skipped, D = c.R - p.trim_start - p.trim_end;
-  return t <= D ? t : null;
+  return out;
 }
 
 /** Clamps a plan to what the clip allows and lists what had to change. */
@@ -94,14 +103,35 @@ export function validate(c: Clip, raw: Partial<Plan>): { plan: Plan; notes: stri
     .sort((a, b) => a.at - b.at);
   if (!switches.length || switches[0].at > 0) switches.unshift({ at: 0, ...stateAt(c.userSwitches, 0) });
 
-  // Cuts: inside the captured music, sorted, merged.
+  // Fills: inside the captured music, sorted, merged; the side to copy from must have music.
   const lo2 = -c.music.pre, hi2 = c.R + c.music.post;
-  const cuts = (Array.isArray(raw.music_cuts) ? raw.music_cuts : [])
-    .filter((x): x is [number, number] => Array.isArray(x) && typeof x[0] === 'number' && typeof x[1] === 'number')
-    .map(([a, b]) => [r3(clamp(Math.min(a, b), lo2, hi2)), r3(clamp(Math.max(a, b), lo2, hi2))] as [number, number])
-    .filter(([a, b]) => b - a >= 0.02)
-    .sort((x, y) => x[0] - y[0])
-    .reduce<[number, number][]>((acc, x) => { const l = acc[acc.length - 1]; if (l && x[0] <= l[1]) l[1] = Math.max(l[1], x[1]); else acc.push(x); return acc; }, []);
+  const fills: Fill[] = [];
+  const rawFills = (Array.isArray(raw.music_fills) ? raw.music_fills : [])
+    .filter((f): f is Fill => !!f && typeof f.start === 'number' && typeof f.end === 'number' && isFinite(f.start) && isFinite(f.end))
+    .map((f) => ({ start: r3(clamp(Math.min(f.start, f.end), lo2, hi2)), end: r3(clamp(Math.max(f.start, f.end), lo2, hi2)), fill_from: f.fill_from === 'after' ? 'after' : 'before' } as Fill))
+    .filter((f) => f.end - f.start >= 0.05)
+    .sort((x, y) => x.start - y.start);
+  for (const f of rawFills) {
+    const l = fills[fills.length - 1];
+    if (l && f.start <= l.end + XF) { l.end = Math.max(l.end, f.end); continue; }
+    fills.push(f);
+  }
+  for (const f of fills) {
+    const L = f.end - f.start, before = f.start - lo2, after = hi2 - f.end;
+    const have = f.fill_from === 'before' ? before : after, other = f.fill_from === 'before' ? after : before;
+    if (have >= L) continue;
+    if (other >= L) {
+      notes.push(`Only ${r3(have)} s of music ${f.fill_from} ${f.start}..${f.end}; filling from ${f.fill_from === 'before' ? 'after' : 'before'} instead.`);
+      f.fill_from = f.fill_from === 'before' ? 'after' : 'before';
+    } else if (Math.max(have, other) >= 0.5) {
+      if (other > have) f.fill_from = f.fill_from === 'before' ? 'after' : 'before';
+      notes.push(`Only ${r3(Math.max(have, other))} s of music next to ${f.start}..${f.end} (${r3(L)} s long); it is repeated to fill the gap, which may sound loopy.`);
+    } else notes.push(`No music next to ${f.start}..${f.end} to fill it with; this fill is ignored. Trim that part of the video away instead.`);
+  }
+  for (const f of fills) {
+    const src = f.fill_from === 'before' ? [f.start - (f.end - f.start), f.start] : [f.end, 2 * f.end - f.start];
+    if (fills.some((g) => g !== f && g.start < src[1] && g.end > src[0])) notes.push(`The music copied into ${f.start}..${f.end} overlaps another fill, so part of what you're removing may be heard. Fill from the other side.`);
+  }
 
   const e = (raw.effects ?? {}) as Partial<Effects>;
   const D = c.R - ts - te;
@@ -111,9 +141,7 @@ export function validate(c: Clip, raw: Partial<Plan>): { plan: Plan; notes: stri
     fade_in: r3(clamp(num(e.fade_in, 0), 0, D / 2)),
     fade_out: r3(clamp(num(e.fade_out, 0), 0, D / 2)),
   };
-  const plan: Plan = { offset: r3(off), trim_start: r3(ts), trim_end: r3(te), switches, music_cuts: cuts, effects };
-  const end = musicAt(plan, D);
-  if (end > hi2 + 0.01) notes.push(`With these cuts the music runs out ${r3(end - hi2)} s before the video ends (silence there). Trim the end by that much, cut less, or fade out.`);
+  const plan: Plan = { offset: r3(off), trim_start: r3(ts), trim_end: r3(te), switches, music_fills: fills, effects };
   return { plan, notes };
 }
 
@@ -126,7 +154,7 @@ export function stateAt(switches: Switch[], t: number): Record<StemName, boolean
 
 /** The plan that reproduces exactly what was recorded. */
 export function userPlan(c: Clip): Plan {
-  return { offset: 0, trim_start: 0, trim_end: 0, switches: c.userSwitches.length ? c.userSwitches : [{ at: 0 }], music_cuts: [], effects: { ...NO_EFFECTS } };
+  return { offset: 0, trim_start: 0, trim_end: 0, switches: c.userSwitches.length ? c.userSwitches : [{ at: 0 }], music_fills: [], effects: { ...NO_EFFECTS } };
 }
 
 /** Mixes the edited soundtrack (stereo, before effects) for the trimmed video. */
@@ -140,15 +168,17 @@ export function mix(c: Clip, p: Plan): [Float32Array<ArrayBuffer>, Float32Array<
   let next = p.switches.findIndex((s) => s.at > p.trim_start);
   if (next < 0) next = p.switches.length;
 
-  // Music position per output sample: a straight run that jumps over each cut, with a short crossfade.
+  // Which music each output sample plays: straight through, except inside fills. Every change of source fades over
+  // XF from the source before it (continuing) to the new one; a fill's first fade ends where the bad part starts.
   const m0 = p.trim_start + p.offset, xf = Math.round(XF * sr), base = m.idx(m0);
-  const jumps: { out: number; len: number }[] = [];
-  for (const [a, b] of p.music_cuts) {
-    if (b <= m0) continue;
-    const at = outputTimeOf(c, { ...p, music_cuts: p.music_cuts.filter((x) => x[1] <= a) }, Math.max(a, m0));
-    if (at !== null) jumps.push({ out: Math.round(at * sr), len: m.idx(b) - m.idx(Math.max(a, m0)) });
+  const changes: { j: number; d: number }[] = [{ j: -Infinity, d: 0 }];
+  for (const r of fillRuns(c, p)) {
+    const last = changes[changes.length - 1], d = Math.round(r.d * sr), at = m.idx(r.a);
+    changes.push({ j: last.d === 0 && last.j < at ? at - xf : at, d });
+    changes.push({ j: m.idx(r.b), d: 0 });
   }
-  let shift = 0, ji = 0;
+  const segs = changes.filter((x, i) => i === changes.length - 1 || changes[i + 1].j > x.j);
+  let si = 0;
   const sample = (j: number, s: number, ch: number) => (j >= 0 && j < m.length ? m.ch[s * 2 + ch][j] : 0);
 
   for (let i = 0; i < n; i++) {
@@ -158,17 +188,16 @@ export function mix(c: Clip, p: Plan): [Float32Array<ArrayBuffer>, Float32Array<
       STEMS.forEach((k, s) => (target[s] = st[k] ? 1 : 0));
       next++;
     }
-    while (ji < jumps.length && i >= jumps[ji].out) { shift += jumps[ji].len; ji++; }
-    const j = base + i + shift;
-    // Just after a jump, blend from the music that would have continued into the music after the cut.
-    const prev = ji > 0 && i - jumps[ji - 1].out < xf ? jumps[ji - 1] : null;
-    const w = prev ? (i - prev.out) / xf : 1;
+    const j = base + i;
+    while (si + 1 < segs.length && j >= segs[si + 1].j) si++;
+    const cur = segs[si].d, prev = si > 0 && j - segs[si].j < xf ? segs[si - 1].d : null;
+    const w = prev === null ? 1 : (j - segs[si].j) / xf;
     let l = 0, r = 0;
     for (let s = 0; s < 4; s++) {
       if (g[s] !== target[s]) g[s] += Math.sign(target[s] - g[s]) * Math.min(1 / ramp, Math.abs(target[s] - g[s]));
       if (!g[s]) continue;
-      let sl = sample(j, s, 0), sr2 = sample(j, s, 1);
-      if (prev) { const jo = j - prev.len; sl = sl * w + sample(jo, s, 0) * (1 - w); sr2 = sr2 * w + sample(jo, s, 1) * (1 - w); }
+      let sl = sample(j + cur, s, 0), sr2 = sample(j + cur, s, 1);
+      if (prev !== null) { sl = sl * w + sample(j + prev, s, 0) * (1 - w); sr2 = sr2 * w + sample(j + prev, s, 1) * (1 - w); }
       l += sl * g[s]; r += sr2 * g[s];
     }
     L[i] = l; R[i] = r;
@@ -189,11 +218,15 @@ function addOriginal(c: Clip, p: Plan, L: Float32Array, R: Float32Array) {
   }
 }
 
-/** What an edit does, in numbers: how video moments line up with beats, what plays when, cuts and effects. */
+/** What an edit does, in numbers: how video moments line up with beats, what plays when, fills and effects. */
 export function report(c: Clip, p: Plan) {
   const D = c.R - p.trim_start - p.trim_end;
   const toVideo = (m: number) => { const t = outputTimeOf(c, p, m); return t === null ? null : r3(p.trim_start + t); };
-  const beatsOut = c.analysis.beats.map((b) => ({ t: toVideo(b.t), s: b.s })).filter((b): b is { t: number; s: number } => b.t !== null);
+  const runs = fillRuns(c, p), inRun = (m: number) => runs.some((r) => m >= r.a && m < r.b);
+  // Beats heard: the song's own beats outside fills, plus the copied beats inside them.
+  const heard = [...c.analysis.beats.filter((b) => !inRun(b.t)),
+    ...runs.flatMap((r) => c.analysis.beats.filter((b) => b.t >= r.a + r.d && b.t < r.b + r.d).map((b) => ({ t: b.t - r.d, s: b.s })))];
+  const beatsOut = heard.map((b) => ({ t: toVideo(b.t), s: b.s })).filter((b): b is { t: number; s: number } => b.t !== null);
   const events = [...c.cuts.map((t) => ({ t, kind: 'cut' })), ...topMotion(c, 6).map((t) => ({ t, kind: 'motion peak' }))]
     .filter((e) => e.t >= p.trim_start && e.t <= c.R - p.trim_end)
     .sort((a, b) => a.t - b.t)
@@ -202,7 +235,7 @@ export function report(c: Clip, p: Plan) {
       for (const b of beatsOut) if (!best || Math.abs(b.t - e.t) < Math.abs(best.t - e.t)) best = b;
       return { video_time: r3(e.t), kind: e.kind, nearest_beat: best ? best.t : null, beat_strength: best?.s ?? null, off_by_ms: best ? Math.round((best.t - e.t) * 1000) : null };
     });
-  const vocalsHeard = c.analysis.vocals
+  const vocalsHeard = c.analysis.vocals // (singing copied into fills is not listed)
     .map(([s, e]) => [toVideo(Math.max(s, p.trim_start + p.offset)), toVideo(e)])
     .filter(([s, e]) => s !== null || e !== null);
   const musicEnd = musicAt(p, D);
@@ -210,11 +243,10 @@ export function report(c: Clip, p: Plan) {
     final_length: r3(D),
     video_used: [p.trim_start, r3(c.R - p.trim_end)],
     music_used: [r3(p.trim_start + p.offset), r3(musicEnd)],
-    music_runs_out: musicEnd > c.R + c.music.post + 0.01,
     video_moments_vs_beats: events,
     singing_in_video_time: vocalsHeard,
-    music_cuts: p.music_cuts.map(([a, b]) => ({ music: [a, b], join_heard_at_video_time: toVideo(b) })),
-    dropouts_still_heard: c.analysis.dropouts.filter(([a]) => toVideo(a) !== null).map(([a, b]) => ({ music: [a, b], video_time: toVideo(a) })),
+    music_fills: p.music_fills.map((f) => ({ replaced: [f.start, f.end], copied_from: f.fill_from === 'before' ? [r3(2 * f.start - f.end), f.start] : [f.end, r3(2 * f.end - f.start)], joins_at_video_time: [toVideo(f.start), toVideo(f.end)] })),
+    dropouts_still_heard: c.analysis.dropouts.filter(([a]) => toVideo(a) !== null && !inRun(a)).map(([a, b]) => ({ music: [a, b], video_time: toVideo(a) })),
     instruments: p.switches.map((s) => ({ at: s.at, ...stateAt(p.switches, s.at) })),
     effects: p.effects,
   };

@@ -17,7 +17,7 @@ type Blocks = Anthropic.Beta.Messages.BetaContentBlockParam[];
 const MODEL = 'claude-opus-5-5';
 const MAX_ROUNDS = 8;
 
-const SYSTEM = `You are melostem's video editor. The user filmed or picked a video and recorded it with music playing live. melostem kept the music separated into four instruments (drums, bass, other, vocals) from up to 3 seconds before the recording started to 3 seconds after it ended, so you can shift the music against the picture, trim, and switch instruments.
+const SYSTEM = `You are melostem's video editor. The user filmed or picked a video and recorded it with music playing live. melostem kept the music separated into four instruments (drums, bass, other, vocals) from up to 3 seconds before the recording started to 3 seconds after it ended, so you can shift the music against the picture, trim, switch instruments, cover adverts and dropouts, and add effects.
 
 All times are seconds on the recording's timeline: 0 is the first recorded frame, R is the end. Music times outside 0..R are the captured lead-in and tail.
 
@@ -25,14 +25,15 @@ An edit ("plan") has:
 - offset: seconds the music is moved against the picture. +0.4 means a beat that was recorded at video time 5.4 is now heard at 5.0. Keep it small unless there's a clear reason.
 - trim_start / trim_end: seconds cut from the start / end of the video.
 - switches: instrument changes over video time, e.g. [{"at":0,"vocals":true,"drums":true,"bass":true,"other":true},{"at":7.2,"vocals":false}]. Instruments not mentioned keep their state. Start from the user's own switches unless their goal or the video clearly calls for something else.
-- music_cuts: stretches of MUSIC time to skip, e.g. [[3.1, 18.4]]. Use them to remove an advert that played in the middle of the song, a dropout or glitch, or any part that doesn't belong. The music after a cut follows on with a short crossfade; the video is not cut. Cutting music uses up music from the tail, so check music_runs_out in try_edit and trim the end or fade out if needed. Place cut edges on beats where you can so the join stays in rhythm.
+- music_fills: stretches of MUSIC time to cover, e.g. [{"start":6.0,"end":11.0,"fill_from":"before"}]. The music in start..end is removed and replaced by the same amount of music copied from just before it (fill_from "before": end-start seconds ending at start) or just after it ("after": end-start seconds starting at end), joined with short crossfades at both ends. Nothing moves in time and the video is not cut. Use fills for an advert that played during the recording, a dropout or a glitch. Prefer "before"; use "after" when there isn't enough music before (near the start). Place start and end on beats, ideally a whole number of bars apart, so the copied music stays in rhythm across both joins. Music time equals the recording time the user saw and heard it at, so the user's seconds can be used directly.
 - effects: {"reverb":0..1, "lofi":0..1, "fade_in":seconds, "fade_out":seconds}. reverb adds a room/hall (0.2 subtle, 0.5 dreamy, 0.8 huge). lofi makes it muffled, crunchy and warm with vinyl crackle (0.3 light, 0.6 classic lo-fi, 0.9 heavy). Only use reverb or lofi when the user's goal asks for that kind of sound or you have asked them. Fades make the start and end smooth: use a short fade_in (0.1–0.5 s) unless the video starts exactly on a strong beat, and a fade_out (0.5–2 s) unless it ends on a hit.
 
 What makes a good edit: strong moments in the video (hard cuts, the biggest movements) land on strong beats; the video starts and ends at musically natural points (on a beat, not in the middle of a sung word) with smooth fades; no adverts, dropouts or glitches are heard; vocals don't fight with people talking in the video; nothing feels random. The user's goal, if given, comes first.
 
-Spotting problems: the overview lists dropouts (short silences in the middle of the music) and sudden_changes (the sound changes character abruptly, which is how an advert starting or ending usually looks: different tempo, instruments and loudness, often a talking voice). Check suspicious stretches with get_music before cutting, and cut from where the song stops to where it resumes.
+Adverts: never guess where an advert is. If the user's goal mentions an advert (or ads, commercial, sponsor) without giving its seconds, or the overview's sudden_changes suggest one, call ask_user first: "From which second to which second of your recording do you hear the advert?" (if there may be several, ask for all of them, e.g. "12-18, 40-45"). If the goal already gives the seconds, use them without asking. The user's seconds are approximate: check get_music around each edge and move start to where the song stops and end to where it resumes (prefer a beat), then fill. If the user says there is no advert, don't fill anything for it.
+Dropouts: the overview lists dropouts (short silences in the middle of the music). You may fill those yourself, without asking, if they fall inside the edit.
 
-How to work: read the overview, look closer only where it matters (get_frames, get_music), use try_edit to check how moments line up with beats (off_by_ms near 0 is good; within about 40 ms looks in sync), refine, then call finish. Use ask_user only for a real matter of taste, at most once. Be efficient: aim to finish within 5 tool rounds. In finish, write the summary for a non-technical user in one or two plain sentences.`;
+How to work: read the overview, look closer only where it matters (get_frames, get_music), use try_edit to check how moments line up with beats (off_by_ms near 0 is good; within about 40 ms looks in sync), refine, then call finish. Use ask_user for advert times as described above and otherwise only for a real matter of taste, at most once. Be efficient: aim to finish within 5 tool rounds. In finish, write the summary for a non-technical user in one or two plain sentences.`;
 
 const TOOLS: Tool[] = [
   {
@@ -49,7 +50,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'try_edit',
-    description: 'Checks an edit without rendering it: final length, which video moments land on which beats (off_by_ms), when singing is heard, where music cuts join, dropouts still heard, whether the music runs out, instruments and effects. Returns notes if anything had to be clamped.',
+    description: 'Checks an edit without rendering it: final length, which video moments land on which beats (off_by_ms), when singing is heard, what the fills replace and copy, dropouts still heard, instruments and effects. Returns notes if anything had to be clamped.',
     input_schema: planSchema(),
   },
   {
@@ -67,8 +68,8 @@ const TOOLS: Tool[] = [
 function planSchema(): Tool['input_schema'] {
   const sw = { type: 'object', properties: { at: { type: 'number' }, vocals: { type: 'boolean' }, drums: { type: 'boolean' }, bass: { type: 'boolean' }, other: { type: 'boolean' } }, required: ['at'], additionalProperties: false };
   const fx = { type: 'object', properties: { reverb: { type: 'number' }, lofi: { type: 'number' }, fade_in: { type: 'number' }, fade_out: { type: 'number' } }, required: ['reverb', 'lofi', 'fade_in', 'fade_out'], additionalProperties: false };
-  const cuts = { type: 'array', description: 'Music-time stretches to skip, each [start, end].', items: { type: 'array', items: { type: 'number' } } };
-  return { type: 'object', properties: { offset: { type: 'number' }, trim_start: { type: 'number' }, trim_end: { type: 'number' }, switches: { type: 'array', items: sw }, music_cuts: cuts, effects: fx }, required: ['offset', 'trim_start', 'trim_end', 'switches', 'music_cuts', 'effects'], additionalProperties: false };
+  const fills = { type: 'array', description: 'Music-time stretches to replace with music copied from just before or after them.', items: { type: 'object', properties: { start: { type: 'number' }, end: { type: 'number' }, fill_from: { type: 'string', enum: ['before', 'after'] } }, required: ['start', 'end', 'fill_from'], additionalProperties: false } };
+  return { type: 'object', properties: { offset: { type: 'number' }, trim_start: { type: 'number' }, trim_end: { type: 'number' }, switches: { type: 'array', items: sw }, music_fills: fills, effects: fx }, required: ['offset', 'trim_start', 'trim_end', 'switches', 'music_fills', 'effects'], additionalProperties: false };
 }
 
 export interface AgentIO {
@@ -187,7 +188,7 @@ async function firstMessage(c: Clip, frames: FrameGrabber, goal: string): Promis
 function describe(p: Plan): string {
   const bits = [`music ${p.offset >= 0 ? '+' : ''}${p.offset.toFixed(2)} s`];
   if (p.trim_start || p.trim_end) bits.push(`trim ${p.trim_start.toFixed(1)} s / ${p.trim_end.toFixed(1)} s`);
-  if (p.music_cuts.length) bits.push(`${p.music_cuts.length} music cut${p.music_cuts.length > 1 ? 's' : ''}`);
+  for (const f of p.music_fills) bits.push(`covering ${f.start.toFixed(1)}–${f.end.toFixed(1)} s with music from ${f.fill_from}`);
   if (p.effects.reverb) bits.push(`reverb ${Math.round(p.effects.reverb * 100)}%`);
   if (p.effects.lofi) bits.push(`lo-fi ${Math.round(p.effects.lofi * 100)}%`);
   if (p.effects.fade_in || p.effects.fade_out) bits.push(`fades ${p.effects.fade_in.toFixed(1)} s / ${p.effects.fade_out.toFixed(1)} s`);
