@@ -43,10 +43,9 @@ async function fetchCached(url: string, onBytes: (n: number) => void): Promise<A
 }
 
 async function load(base: string) {
-  const adapter = 'gpu' in navigator ? await (navigator as Navigator).gpu.requestAdapter() : null;
-  if (!adapter) throw new Error('WebGPU is not available in this browser. Use a recent Chrome or Edge on a computer with a graphics card.');
-  const info = (adapter as GPUAdapter & { info?: { vendor?: string; architecture?: string; description?: string } }).info;
-  post({ type: 'gpu', name: [info?.description, info?.vendor, info?.architecture].filter(Boolean).join(' / ') || 'unknown' });
+  if (!('gpu' in navigator) || !(await (navigator as Navigator).gpu.requestAdapter())) {
+    throw new Error('WebGPU is not available in this browser. Use a recent Chrome or Edge on a computer with a graphics card.');
+  }
   const mRes = await fetch(base + 'htdemucs_split_manifest.json');
   if (!mRes.ok) throw new Error(`Could not download the model manifest (${mRes.status}).`);
   const raw = await mRes.json();
@@ -115,12 +114,9 @@ const sendStems = (data: Float32Array[]) => playerPort?.postMessage({ type: 'ste
 
 streamer = new Streamer(
   separate,
-  (data, ms, lag) => {
-    // Measured delay: how long ago the first sample of this block was heard, plus what is still queued before it.
-    const latency = lag / 44100 + ahead;
-    ahead += data[0].length / 44100;
+  (data, ms) => {
     sendStems(data);
-    post({ type: 'stats', ms, hop: streamer.hop / 44100, realtime: (streamer.hop / 44100 * 1000) / ms, latency });
+    post({ type: 'stats', ms, realtime: (streamer.hop / 44100 * 1000) / ms, latency: (streamer.hop + streamer.margin) / 44100 + ms / 1000 + 0.3 }); // + player pre-buffer
   },
   () => post({ type: 'skip' }),
 );
@@ -145,7 +141,7 @@ async function fileLoop(g: number, pos: number) {
     const ms = performance.now() - t0;
     ahead += data[0].length / 44100;
     sendStems(data);
-    post({ type: 'stats', ms, hop: f.hop / 44100, realtime: (f.hop / 44100 * 1000) / ms, latency: 0, file: true });
+    post({ type: 'stats', ms, realtime: (f.hop / 44100 * 1000) / ms, latency: 0, file: true });
     pos += f.hop;
   }
 }
@@ -165,7 +161,7 @@ self.onmessage = async (e: MessageEvent) => {
       streamer.hop = hop;
       if (d.margin != null) streamer.margin = Math.round(d.margin * 44100);
       streamer.reset();
-    } else if (d.type === 'start') { gen = d.gen ?? gen; ahead = 0; streamer.reset(); streamer.running = true; }
+    } else if (d.type === 'start') { gen = d.gen ?? gen; streamer.reset(); streamer.running = true; }
     else if (d.type === 'stop') { gen = d.gen ?? gen; streamer.running = false; streamer.reset(); }
     else if (d.type === 'file') { file = new FileStreamer(separate, d.l, d.r); }
     else if (d.type === 'fileplay') { streamer.running = false; gen = d.gen; ahead = 0; void fileLoop(gen, d.pos).catch((err) => post({ type: 'error', message: (err as Error).message })); }
