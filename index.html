@@ -51,7 +51,8 @@
     </div>
     <div class="stemhead">
       <h2>Instruments</h2>
-      <div class="row"><button id="karaoke" type="button">Karaoke: vocals off</button><button id="allon" type="button">All on</button></div>
+      <div class="row"><button id="karaoke" type="button">Karaoke: vocals off</button><button id="allon" type="button">All on</button>
+        <span class="qrec"><select id="qsrc" aria-label="What to record"><option value="music">Record the song</option></select><button type="button" class="trrec" id="qrec"><i aria-hidden="true"></i><span id="qrectext">Record</span></button></span></div>
     </div>
     <div class="stems" id="stems"></div>
     <p class="hint">Keys: <kbd>V</kbd> karaoke, <kbd>1</kbd>–<kbd>4</kbd> switch an instrument on or off.</p>
@@ -127,14 +128,16 @@
         <p class="trstatus" id="trmstatus" aria-live="polite"></p>
         <div class="row"><button type="button" class="trrec" id="trmrec"><i aria-hidden="true"></i>Record music</button><button type="button" id="trmstop" disabled>Stop</button></div>
         <audio id="trmplay" controls hidden></audio>
+        <a id="trmdl" class="btn trdl" href="#" download="melostem-song.wav" hidden>Download song (WAV)</a>
       </div>
       <div class="track" id="tri">
         <div class="trhead"><b>2 · Your voice or an input</b><span class="trtime" id="tritime">0:00</span></div>
         <label class="inl">Record from <select id="trisel"><option value="">Pick an input…</option></select></label>
-        <label class="check"><input type="checkbox" id="trialong" checked /> Play the music track while recording (use headphones)</label>
+        <label class="check" id="trialongwrap"><input type="checkbox" id="trialong" disabled /> Play the music track while recording (use headphones)</label>
         <p class="trstatus" id="tristatus" aria-live="polite"></p>
         <div class="row"><button type="button" class="trrec" id="trirec"><i aria-hidden="true"></i>Record input</button><button type="button" id="tristop" disabled>Stop</button></div>
         <audio id="triplay" controls hidden></audio>
+        <a id="tridl" class="btn trdl" href="#" download="melostem-voice.wav" hidden>Download voice (WAV)</a>
       </div>
     </div>
     <div class="mixer" id="mixer" hidden>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { encodeWav, joinChunks, mixTracks } from '../src/mix/mix';
+import { encodeWav, joinChunks, mixTracks, prepareVoice } from '../src/mix/mix';
 
 const tr = (v: number[]) => ({ l: Float32Array.from(v), r: Float32Array.from(v.map((x) => -x)) });
 
@@ -30,5 +30,14 @@ describe('mix', () => {
     expect(b.size).toBe(44 + 3 * 4);
     expect(v.getUint32(24, true)).toBe(44100); expect(v.getUint16(22, true)).toBe(2);
     expect(v.getInt16(44 + 4, true)).toBe(Math.round(0.5 * 32767)); expect(v.getInt16(44 + 10, true)).toBe(32767); // right of -1 is +1
+  });
+});
+
+describe('prepareVoice', () => {
+  it('keeps one channel (the louder) on both sides and raises it to a good level, within a limit', () => {
+    const v = prepareVoice({ l: Float32Array.from([0.01, -0.02]), r: Float32Array.from([0.1, -0.2]) });
+    expect([...v.l].map((x) => +x.toFixed(3))).toEqual([0.445, -0.89]); expect([...v.r]).toEqual([...v.l]);
+    const quiet = prepareVoice({ l: Float32Array.from([0.001]), r: Float32Array.from([0]) });
+    expect(quiet.l[0]).toBeCloseTo(0.008); // capped at 8x
   });
 });

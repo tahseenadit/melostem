@@ -45,3 +45,17 @@ export function encodeWav(t: Track, sr: number): Blob {
   for (let i = 0, o = 44; i < n; i++, o += 4) { v.setInt16(o, q(t.l[i]), true); v.setInt16(o + 2, q(t.r[i]), true); }
   return new Blob([buf], { type: 'audio/wav' });
 }
+
+/**
+ * A voice track ready to mix: one clean channel on both sides (the louder of the two, so a stereo or
+ * multi-microphone input can't comb-filter itself into a hollow "underwater" sound), raised to a good level:
+ * peak at `target`, but never by more than `maxGain` (so a silent take isn't turned into loud noise).
+ */
+export function prepareVoice(t: Track, target = 0.89, maxGain = 8): Track {
+  let el = 0, er = 0; for (let i = 0; i < t.l.length; i++) { el += t.l[i] * t.l[i]; er += t.r[i] * t.r[i]; }
+  const src = er > el ? t.r : t.l;
+  let peak = 0; for (let i = 0; i < src.length; i++) peak = Math.max(peak, Math.abs(src[i]));
+  const g = peak > 0 ? Math.min(maxGain, target / peak) : 1;
+  const m = new Float32Array(src.length); for (let i = 0; i < src.length; i++) m[i] = src[i] * g;
+  return { l: m, r: m.slice() };
+}

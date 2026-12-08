@@ -142,7 +142,7 @@ requestAnimationFrame(frame);
 {
   const dlg = $<HTMLDialogElement>('copyright');
   let pending: HTMLAnchorElement | null = null;
-  for (const id of ['reeldl', 'aidl', 'mixdl']) {
+  for (const id of ['reeldl', 'aidl', 'mixdl', 'trmdl']) {
     $(id).addEventListener('click', (e) => {
       const a = e.currentTarget as HTMLAnchorElement;
       if (a.dataset.ok) { delete a.dataset.ok; return; } // confirmed: let the download go through
