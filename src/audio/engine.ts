@@ -65,6 +65,9 @@ export class Engine {
   private step = 0;
   private slowCount = 0;
   private fastCount = 0;
+  /** While something is being recorded, the step never goes below this index and never restarts the stream. */
+  private minStep = 0;
+  private holds = new Map<string, number>();
   /** Bumped on every restart; the worker stamps blocks with it and the player drops older ones. */
   private gen = 0;
   /** Set while a file plays from memory: separated ahead of its playhead instead of live. */
@@ -268,16 +271,36 @@ export class Engine {
    */
   private adaptStep(speed: number) {
     this.slowCount = speed < SLOW ? this.slowCount + 1 : 0;
-    const shorter = this.step > 0 ? speed * STEPS[this.step - 1] / STEPS[this.step] : 0;
-    this.fastCount = shorter >= FAST ? this.fastCount + 1 : 0;
-    let next = this.step;
-    if (this.slowCount >= SLOW_BLOCKS && this.step < STEPS.length - 1) next = this.step + 1;
-    else if (this.fastCount >= FAST_BLOCKS) next = this.step - 1;
+    const shorter = this.step > this.minStep ? speed * STEPS[this.step - 1] / STEPS[this.step] : 0;
+    this.fastCount = shorter >= FAST && !this.holds.size ? this.fastCount + 1 : 0;
+    if (this.slowCount >= SLOW_BLOCKS && this.step < STEPS.length - 1) this.setStep(this.step + 1);
+    else if (this.fastCount >= FAST_BLOCKS) this.setStep(this.step - 1);
+  }
+
+  /**
+   * Longer steps are switched to seamlessly: the stream carries on where it was, the music pauses for a moment
+   * while the longer piece is gathered (recordings pause with it, so they stay seamless), and nothing is skipped.
+   * Shorter steps restart the stream, dropping what is queued, to actually shrink the delay; that never happens
+   * while something is being recorded.
+   */
+  private setStep(next: number) {
     if (next === this.step) return;
+    const up = next > this.step;
     this.step = next; this.slowCount = 0; this.fastCount = 0;
     this.ai = { ...this.ai, slowedDown: this.step > 0 };
-    this.worker?.postMessage({ type: 'config', hop: STEPS[this.step] });
-    this.restartAi();
+    this.worker?.postMessage({ type: 'config', hop: STEPS[this.step], seamless: up });
+    if (!up) this.restartAi();
+  }
+
+  /**
+   * Recording a video (or rendering an AI edit) also needs the graphics card, so while any hold is on, separation
+   * works on at least `seconds`-long steps (raised seamlessly) and never restarts. Holds are named so several
+   * features can hold at once; with none left, the step is free to come back down.
+   */
+  holdStep(name: string, seconds: number | null) {
+    if (seconds == null) this.holds.delete(name); else this.holds.set(name, Math.max(0, STEPS.findIndex((s) => s >= seconds)));
+    this.minStep = Math.max(0, ...this.holds.values());
+    if (this.step < this.minStep && !this.fileEl) this.setStep(this.minStep);
   }
 
   /** Start a fresh stream: the player drops whatever it still holds from the previous one. */
@@ -289,6 +312,7 @@ export class Engine {
   private restartAi() {
     if (!this.worker || this.ai.state === 'loading' || this.ai.state === 'error') return;
     if (this.fileEl) { this.tap?.port.postMessage({ on: false }); this.syncFile(); return; }
+    if (this.step < this.minStep) { this.step = this.minStep; this.worker.postMessage({ type: 'config', hop: STEPS[this.step] }); }
     this.worker.postMessage({ type: this.source ? 'start' : 'stop', gen: this.newGen() });
     this.tap?.port.postMessage({ on: !!this.source });
   }

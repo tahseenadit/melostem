@@ -7,7 +7,7 @@
  * the edges). Consecutive slices are crossfaded. Latency ~= hop + margin + processing time.
  */
 import * as ort from 'onnxruntime-web/webgpu';
-import { SEGMENT, BINS, FRAMES, spectrogram } from './demucs-dsp';
+import { SEGMENT, BINS, FRAMES, spectrogram, type SpecCache } from './demucs-dsp';
 import { FileStreamer, Streamer } from './streamer';
 
 ort.env.wasm.numThreads = 1; // no cross-origin isolation needed (the wasm file is bundled by Vite)
@@ -74,18 +74,18 @@ async function load(base: string) {
 
 /** One separation at a time: the model's pieces must never run in two overlapping calls. */
 let lock: Promise<unknown> = Promise.resolve();
-function separate(L: Float32Array, R: Float32Array): Promise<{ x: Float32Array; xt: Float32Array }> {
-  const run = lock.then(() => separateNow(L, R));
+function separate(L: Float32Array, R: Float32Array, cache?: SpecCache, segStart?: number): Promise<{ x: Float32Array; xt: Float32Array }> {
+  const run = lock.then(() => separateNow(L, R, cache, segStart));
   lock = run.catch(() => {});
   return run;
 }
 
-async function separateNow(L: Float32Array, R: Float32Array): Promise<{ x: Float32Array; xt: Float32Array }> {
+async function separateNow(L: Float32Array, R: Float32Array, cache?: SpecCache, segStart?: number): Promise<{ x: Float32Array; xt: Float32Array }> {
   if (!manifest) throw new Error('model not loaded');
   const mix = new Float32Array(SEGMENT * 2); mix.set(L, 0); mix.set(R, SEGMENT);
   const env = new Map<string, ort.Tensor>();
   env.set('mix', new ort.Tensor('float32', mix, [1, 2, SEGMENT]));
-  env.set('mag', new ort.Tensor('float32', spectrogram(L, R), [1, 4, BINS, FRAMES]));
+  env.set('mag', new ort.Tensor('float32', spectrogram(L, R, cache, segStart), [1, 4, BINS, FRAMES]));
   const { pieces } = manifest, keep = new Set([manifest.outputs.freq, manifest.outputs.time]);
   for (let i = 0; i < pieces.length; i++) {
     const feeds: Record<string, ort.Tensor> = {};
@@ -155,7 +155,10 @@ self.onmessage = async (e: MessageEvent) => {
       playerPort = d.player as MessagePort;
       playerPort.onmessage = (m: MessageEvent) => { if (m.data.type === 'ahead' && m.data.gen === gen) ahead = m.data.seconds; };
     } else if (d.type === 'config') {
-      if (d.hop) streamer.hop = Math.round(d.hop * 44100);
+      // steps are whole numbers of STFT hops (1024 samples), so successive windows share spectrogram frames
+      const hop = d.hop ? Math.max(1, Math.round(d.hop * 44100 / 1024)) * 1024 : streamer.hop;
+      if (d.seamless) { streamer.setHop(hop); return; } // keep streaming: no skip, no restart
+      streamer.hop = hop;
       if (d.margin != null) streamer.margin = Math.round(d.margin * 44100);
       streamer.reset();
     } else if (d.type === 'start') { gen = d.gen ?? gen; streamer.reset(); streamer.running = true; }

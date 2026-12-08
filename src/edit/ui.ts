@@ -12,7 +12,7 @@ import { FrameGrabber } from './video';
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const KEY = (p: string) => `melostem-ai-key-${p}`;
 
-export function setupAiEdit(_engine: Engine) {
+export function setupAiEdit(engine: Engine) {
   const panel = $('aiedit'), go = $<HTMLButtonElement>('aigo'), log = $('ailog');
   const prov = $<HTMLSelectElement>('aiprov'), key = $<HTMLInputElement>('aikey'), remember = $<HTMLInputElement>('airemember');
   const outBox = $('aiout'), outVid = $<HTMLVideoElement>('aivid'), dl = $<HTMLAnchorElement>('aidl');
@@ -74,7 +74,11 @@ export function setupAiEdit(_engine: Engine) {
       const { url, type } = recorded();
       outBox.hidden = false; outBox.classList.add('rendering'); $('aisum').textContent = res.summary;
       const bar = $('aibar2');
-      const blob = await renderVideo(outVid, url, res.plan.trim_start, length, L, R, clip.music.sr, type, (f) => (bar.style.width = `${f * 100}%`));
+      // Rendering plays and re-encodes the video in real time: give the graphics card room (the live music, if any,
+      // moves to longer steps without a restart). The render uses the stored music, so it is not affected.
+      engine.holdStep('ai-render', 1);
+      const blob = await renderVideo(outVid, url, res.plan.trim_start, length, L, R, clip.music.sr, type, (f) => (bar.style.width = `${f * 100}%`))
+        .finally(() => engine.holdStep('ai-render', null));
       if (editUrl) URL.revokeObjectURL(editUrl);
       editUrl = URL.createObjectURL(blob);
       outBox.classList.remove('rendering');

@@ -70,3 +70,26 @@ describe('Streamer restart', () => {
     expect(blocks).toHaveLength(0);
   }, 60000);
 });
+
+describe('Streamer step change', () => {
+  it('switches to a longer step mid-stream without skipping or repeating any audio', async () => {
+    const sig = (n: number) => 0.4 * Math.sin(2 * Math.PI * 233 * n / 44100) + 0.2 * Math.sin(2 * Math.PI * 1777 * n / 44100);
+    const blocks: Float32Array[][] = [];
+    const s = new Streamer(identity, (d) => blocks.push(d), () => {}, 22528, 22050);
+    s.running = true;
+    const total = 44100 * 6;
+    for (let n = 0; n < total; n += 4096) {
+      if (n >= 44100 * 2 && s.hop === 22528) s.setHop(44032);
+      const len = Math.min(4096, total - n), l = new Float32Array(len), r = new Float32Array(len);
+      for (let i = 0; i < len; i++) { l[i] = sig(n + i); r[i] = -sig(n + i); }
+      await s.push(l, r);
+    }
+    expect(new Set(blocks.map((b) => b[0].length))).toEqual(new Set([22528, 44032]));
+    let err = 0, n = 0;
+    for (const b of blocks) {
+      for (let i = 0; i < b[0].length; i++) err = Math.max(err, Math.abs(b[6][i] - sig(n + i)), Math.abs(b[7][i] + sig(n + i)));
+      n += b[0].length;
+    }
+    expect(err).toBeLessThan(1e-3);
+  }, 60000);
+});
