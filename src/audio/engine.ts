@@ -10,10 +10,21 @@ import playerUrl from './stem-player-processor.ts?worker&url';
 
 /** UI stem order. */
 export const STEM_NAMES = ['Vocals', 'Drums', 'Bass', 'Other'] as const;
+/** File element events that change what should play. ('ended' is left out: the last moments still play from the queue.) */
+const FILE_EVENTS = ['play', 'pause', 'seeking', 'seeked'] as const;
 /** UI index -> HT-Demucs index (drums, bass, other, vocals). */
 const UI_TO_AI = [3, 0, 1, 2];
-/** Separation step in seconds; longer steps need less GPU power but add delay. */
-const STEPS = [2, 4, 6];
+/**
+ * Separation step in seconds. Every step the whole ~7.8 s window is separated again, so a step of 0.5 s
+ * costs four times the work of a 2 s step, but the delay is shorter (about step + 0.5 s + compute time).
+ * The app starts at the shortest step and moves up only when the graphics card can't keep up,
+ * and back down when it can again.
+ */
+const STEPS = [0.5, 1, 2, 4, 6];
+/** Move to a longer step after this many slow blocks in a row (speed under SLOW). */
+const SLOW = 1.1, SLOW_BLOCKS = 2;
+/** Move back to a shorter step when it would still run this many times faster than the music, for FAST_BLOCKS in a row. */
+const FAST = 1.4, FAST_BLOCKS = 12;
 
 export interface AiStatus {
   state: 'loading' | 'ready' | 'running' | 'error';
@@ -23,6 +34,8 @@ export interface AiStatus {
   speed?: number;
   /** seconds between the original sound and what you hear */
   delay?: number;
+  /** a whole file is being separated ahead of where it plays, so there is no delay */
+  file?: boolean;
   buffering?: boolean;
   slowedDown?: boolean;
 }
@@ -51,6 +64,15 @@ export class Engine {
 
   private step = 0;
   private slowCount = 0;
+  private fastCount = 0;
+  /** While something is being recorded, the step never goes below this index and never restarts the stream. */
+  private minStep = 0;
+  private holds = new Map<string, number>();
+  /** Bumped on every restart; the worker stamps blocks with it and the player drops older ones. */
+  private gen = 0;
+  /** Set while a file plays from memory: separated ahead of its playhead instead of live. */
+  private fileEl?: HTMLMediaElement;
+  private readonly onFileEvent = () => { if (!this.fileEl?.ended) this.syncFile(); };
   private tap?: AudioWorkletNode;
   private player?: AudioWorkletNode;
   private worker?: Worker;
@@ -147,23 +169,41 @@ export class Engine {
     if (ac.setSinkId) await ac.setSinkId(deviceId);
   }
 
-  async playFile(el: HTMLMediaElement): Promise<void> {
+  /**
+   * Play a local file. When the file can be decoded, the whole song is handed to the AI, which separates it
+   * ahead of the playhead: the music starts after one separation (well under a second) and is not delayed.
+   * The element stays the player's controls (play, pause, seek); its own sound is replaced by the separated one.
+   * If the file can't be decoded here, it is separated live like shared audio.
+   */
+  async playFile(el: HTMLMediaElement, file?: Blob): Promise<void> {
     await this.ready; await this.ac.resume();
     const anyEl = el as HTMLMediaElement & { _melostem?: MediaElementAudioSourceNode };
     anyEl._melostem ??= this.ac.createMediaElementSource(el);
-    this.setSource(anyEl._melostem);
+    let song: AudioBuffer | null = null;
+    if (file) { try { song = await this.ac.decodeAudioData(await file.arrayBuffer()); } catch { song = null; } }
+    if (!song || !this.worker) { this.setSource(anyEl._melostem); return; }
+    const l = song.getChannelData(0).slice(), r = (song.numberOfChannels > 1 ? song.getChannelData(1) : song.getChannelData(0)).slice();
+    this.worker.postMessage({ type: 'file', l, r }, [l.buffer, r.buffer]);
+    this.setSource(anyEl._melostem, undefined, el);
   }
 
-  private setSource(node: AudioNode, stream?: MediaStream) {
+  private setSource(node: AudioNode, stream?: MediaStream, fileEl?: HTMLMediaElement) {
     this.stopSource();
     this.source = node; this.stream = stream;
-    node.connect(this.input);
+    if (fileEl) {
+      // Not connected to the input: the element is muted (its sound goes nowhere) and the separated file plays instead.
+      this.fileEl = fileEl;
+      for (const ev of FILE_EVENTS) fileEl.addEventListener(ev, this.onFileEvent);
+    } else node.connect(this.input);
+    this.ai = { ...this.ai, file: !!fileEl, speed: undefined, delay: undefined };
     this.restartAi();
     this.sourceListeners.forEach((f) => f(true));
     this.onChange();
   }
 
   stopSource() {
+    if (this.fileEl) for (const ev of FILE_EVENTS) this.fileEl.removeEventListener(ev, this.onFileEvent);
+    this.fileEl = undefined;
     this.source?.disconnect();
     this.stream?.getTracks().forEach((t) => t.stop());
     const had = !!this.source;
@@ -203,13 +243,15 @@ export class Engine {
       if (d.type === 'progress') {
         this.ai = d.phase === 'download'
           ? { state: 'loading', text: d.cached ? 'Loading the AI from your browser…' : `Downloading the AI (first time only): ${(d.done / 1e6).toFixed(0)} of about ${(d.total / 1e6).toFixed(0)} MB`, progress: Math.min(0.95, d.done / d.total) }
-          : { state: 'loading', text: 'Preparing the AI on your graphics card…', progress: 0.95 + 0.05 * (d.done / d.total) };
+          : d.phase === 'warmup'
+            ? { state: 'loading', text: 'Warming up the AI on your graphics card…', progress: 0.99 }
+            : { state: 'loading', text: 'Preparing the AI on your graphics card…', progress: 0.95 + 0.04 * (d.done / d.total) };
       } else if (d.type === 'ready') {
-        this.ai = { state: 'ready', text: 'AI ready' };
+        this.ai = { state: 'ready', text: 'AI ready', file: !!this.fileEl };
         this.restartAi();
       } else if (d.type === 'stats') {
-        this.ai = { ...this.ai, state: 'running', speed: d.realtime, delay: d.latency };
-        this.adaptStep(d.realtime);
+        this.ai = { ...this.ai, state: 'running', speed: d.realtime, delay: d.latency, file: !!d.file };
+        if (!d.file) this.adaptStep(d.realtime);
       } else if (d.type === 'skip') {
         this.adaptStep(0);
       } else if (d.type === 'error') {
@@ -222,23 +264,65 @@ export class Engine {
   }
 
   /**
-   * If the graphics card can't keep up, separate in longer steps (more delay, less work).
-   * Each step must finish faster than the music plays.
+   * Keep the graphics card as busy as it can manage: the shortest step whose separations still finish
+   * faster than the music plays. Too slow → a longer step (more delay, less work). Comfortably fast for a
+   * while → back to a shorter one. A separation costs about the same whatever the step, so the speed at
+   * a shorter step is the current speed scaled by the ratio of the steps.
    */
   private adaptStep(speed: number) {
-    this.slowCount = speed < 1.1 ? this.slowCount + 1 : 0;
-    if (this.slowCount >= 2 && this.step < STEPS.length - 1) {
-      this.step++; this.slowCount = 0;
-      this.ai = { ...this.ai, slowedDown: true };
-      this.worker?.postMessage({ type: 'config', hop: STEPS[this.step] });
-      this.restartAi();
-    }
+    this.slowCount = speed < SLOW ? this.slowCount + 1 : 0;
+    const shorter = this.step > this.minStep ? speed * STEPS[this.step - 1] / STEPS[this.step] : 0;
+    this.fastCount = shorter >= FAST && !this.holds.size ? this.fastCount + 1 : 0;
+    if (this.slowCount >= SLOW_BLOCKS && this.step < STEPS.length - 1) this.setStep(this.step + 1);
+    else if (this.fastCount >= FAST_BLOCKS) this.setStep(this.step - 1);
+  }
+
+  /**
+   * Longer steps are switched to seamlessly: the stream carries on where it was, the music pauses for a moment
+   * while the longer piece is gathered (recordings pause with it, so they stay seamless), and nothing is skipped.
+   * Shorter steps restart the stream, dropping what is queued, to actually shrink the delay; that never happens
+   * while something is being recorded.
+   */
+  private setStep(next: number) {
+    if (next === this.step) return;
+    const up = next > this.step;
+    this.step = next; this.slowCount = 0; this.fastCount = 0;
+    this.ai = { ...this.ai, slowedDown: this.step > 0 };
+    this.worker?.postMessage({ type: 'config', hop: STEPS[this.step], seamless: up });
+    if (!up) this.restartAi();
+  }
+
+  /**
+   * Recording a video (or rendering an AI edit) also needs the graphics card, so while any hold is on, separation
+   * works on at least `seconds`-long steps (raised seamlessly) and never restarts. Holds are named so several
+   * features can hold at once; with none left, the step is free to come back down.
+   */
+  holdStep(name: string, seconds: number | null) {
+    if (seconds == null) this.holds.delete(name); else this.holds.set(name, Math.max(0, STEPS.findIndex((s) => s >= seconds)));
+    this.minStep = Math.max(0, ...this.holds.values());
+    if (this.step < this.minStep && !this.fileEl) this.setStep(this.minStep);
+  }
+
+  /** Start a fresh stream: the player drops whatever it still holds from the previous one. */
+  private newGen(): number {
+    this.player?.port.postMessage({ type: 'reset', gen: ++this.gen });
+    return this.gen;
   }
 
   private restartAi() {
     if (!this.worker || this.ai.state === 'loading' || this.ai.state === 'error') return;
-    this.player?.port.postMessage({ type: 'reset' });
-    this.worker.postMessage({ type: this.source ? 'start' : 'stop' });
+    if (this.fileEl) { this.tap?.port.postMessage({ on: false }); this.syncFile(); return; }
+    if (this.step < this.minStep) { this.step = this.minStep; this.worker.postMessage({ type: 'config', hop: STEPS[this.step] }); }
+    this.worker.postMessage({ type: this.source ? 'start' : 'stop', gen: this.newGen() });
     this.tap?.port.postMessage({ on: !!this.source });
+  }
+
+  /** Follow the file's own controls: separate from where it is playing, or stop while it is paused or seeking. */
+  private syncFile() {
+    const el = this.fileEl;
+    if (!el || !this.worker || this.ai.state === 'loading' || this.ai.state === 'error') return;
+    const gen = this.newGen();
+    if (!el.paused && !el.seeking) this.worker.postMessage({ type: 'fileplay', gen, pos: Math.round(el.currentTime * this.ac.sampleRate) });
+    else this.worker.postMessage({ type: 'stop', gen });
   }
 }

@@ -117,6 +117,9 @@ export function setupReel(engine: Engine) {
       $('amdur').textContent = `${clock(recorded)} with your music`;
       say('Done. Press record again to make another take.');
     };
+    // Recording needs the graphics card too: separate in pieces of at least 1 s. This switches without a restart
+    // (the music just waits a moment for the longer piece), and recording only runs while music flows, so the take stays seamless.
+    engine.holdStep('record', 1);
     recorded = 0; state = 'waiting'; switching = false; setHeld(false);
     segs = []; seg = null; userSwitches = []; motion.reset(); keptOrig = keep.checked; ai.reset();
     rec.disabled = true; stop.disabled = false; pause.disabled = false; $('reelresult').hidden = true;
@@ -165,8 +168,8 @@ export function setupReel(engine: Engine) {
     recorder = null; state = 'off'; vid.pause();
     setHeld(false);
     rec.disabled = !vid.src; stop.disabled = true; pause.disabled = true; look();
-    if (R >= 1 && clipSegs.length) void keepClip(R, clipSegs, sw);
-    else void capture.stopRec().then(() => capture.release());
+    const done = R >= 1 && clipSegs.length ? keepClip(R, clipSegs, sw) : capture.stopRec().then(() => capture.release());
+    void done.finally(() => { if (!recorder) engine.holdStep('record', null); }); // after the music around the clip is kept
   }
 
   /** After Stop: wait for the music after the clip, lay it out on the clip's timeline, then empty the memory. */

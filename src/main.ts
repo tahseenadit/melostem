@@ -72,7 +72,7 @@ $<HTMLInputElement>('file').onchange = async (e) => {
   const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
   if (player.src) URL.revokeObjectURL(player.src);
   player.src = URL.createObjectURL(f); player.hidden = false;
-  await engine.playFile(player); stage.reset(); status('');
+  await engine.playFile(player, f); stage.reset(); status('');
   player.play().catch(() => {});
 };
 $('stop').onclick = () => { engine.stopSource(); player.pause(); stage.reset(); };
@@ -88,7 +88,12 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
 function describe(a: AiStatus): string {
   if (a.state === 'loading' || a.state === 'error') return a.text;
   if (!engine.hasSource) return 'The AI is ready. Press Share audio or open a file to start.';
-  if (a.buffering || a.state === 'ready') return "Starting up: the AI is listening to the first few seconds of music. You'll hear the song in a moment.";
+  if (a.buffering || a.state === 'ready') return a.file
+    ? "Starting up: the AI is splitting the first seconds of your file. You'll hear it in a moment."
+    : "Starting up: the AI is listening to the first moments of music. You'll hear the song in a moment.";
+  if (a.file) return a.speed && a.speed < 1
+    ? 'Your file is split just ahead of where it plays. Your computer is splitting slower than the music, so it may pause now and then to catch up.'
+    : 'Your file is split ahead of where it plays, so there is no delay.';
   const parts: string[] = [];
   if (a.delay) parts.push(`You hear the music about ${Math.round(a.delay)} seconds after it actually plays, because the AI needs to listen a few seconds ahead to pull the instruments apart. A video will look a little ahead of its sound.`);
   if (a.speed) {

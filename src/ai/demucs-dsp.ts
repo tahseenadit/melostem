@@ -37,24 +37,58 @@ function sampleAt(x: Float32Array, j: number): number {
 }
 
 /**
- * Stereo segment -> model input `mag` [1, 4, BINS, FRAMES], channel order L.re, L.im, R.re, R.im.
+ * Spectrogram frames are reused between overlapping windows: a frame that lies fully inside its window (no edge
+ * padding involved) depends only on the audio it covers, so it is keyed by the absolute sample where it starts.
+ * Successive live windows overlap by all but one step, so most frames come from here.
  */
-export function spectrogram(left: Float32Array, right: Float32Array): Float32Array {
+export class SpecCache {
+  private m = new Map<number, Float32Array>();
+  hits = 0;
+  get(k: number) { const v = this.m.get(k); if (v) this.hits++; return v; }
+  set(k: number, v: Float32Array) { this.m.set(k, v); }
+  /** Forget frames that start before `from` (they can't appear in later windows). */
+  prune(from: number) { for (const k of this.m.keys()) if (k < from) this.m.delete(k); }
+  clear() { this.m.clear(); }
+  get size() { return this.m.size; }
+}
+
+/** First signal sample that frame f reads, if it reads only real samples (no padding), else null. */
+function plainFrameStart(f: number): number | null {
+  const start = (f + 2) * HOP;
+  const first = start - NFFT / 2 - PAD, last = first + NFFT - 1;
+  return first >= 0 && last < SEGMENT ? first : null;
+}
+
+/**
+ * Stereo segment -> model input `mag` [1, 4, BINS, FRAMES], channel order L.re, L.im, R.re, R.im.
+ * Both channels go through one complex FFT (left as the real part, right as the imaginary part) and are pulled
+ * apart afterwards using the symmetry of real signals' spectra: half the FFTs. With a cache and the absolute
+ * sample index where this segment starts, frames already computed for an earlier window are reused.
+ */
+export function spectrogram(left: Float32Array, right: Float32Array, cache?: SpecCache, segStart = 0): Float32Array {
   const out = new Float32Array(4 * BINS * FRAMES);
   const re = new Float32Array(NFFT), im = new Float32Array(NFFT);
-  [left, right].forEach((x, c) => {
-    for (let f = 0; f < FRAMES; f++) {
-      const t = f + 2; // demucs keeps frames 2 .. 2+FRAMES
-      const start = t * HOP;
-      for (let i = 0; i < NFFT; i++) { re[i] = sampleAt(x, start + i) * win[i]; im[i] = 0; }
+  const plane = BINS * FRAMES, h = NORM / 2;
+  for (let f = 0; f < FRAMES; f++) {
+    const plain = plainFrameStart(f), key = plain == null ? null : segStart + plain;
+    let col = key != null && cache ? cache.get(key) : undefined;
+    if (!col) {
+      col = new Float32Array(4 * BINS);
+      const start = (f + 2) * HOP; // demucs keeps frames 2 .. 2+FRAMES
+      for (let i = 0; i < NFFT; i++) { const w = win[i]; re[i] = sampleAt(left, start + i) * w; im[i] = sampleAt(right, start + i) * w; }
       fft.transform(re, im);
-      const bRe = (c * 2) * BINS * FRAMES, bIm = (c * 2 + 1) * BINS * FRAMES;
       for (let k = 0; k < BINS; k++) {
-        out[bRe + k * FRAMES + f] = re[k] * NORM;
-        out[bIm + k * FRAMES + f] = im[k] * NORM;
+        const n = k === 0 ? 0 : NFFT - k;
+        col[k] = (re[k] + re[n]) * h; // L.re
+        col[BINS + k] = (im[k] - im[n]) * h; // L.im
+        col[2 * BINS + k] = (im[k] + im[n]) * h; // R.re
+        col[3 * BINS + k] = (re[n] - re[k]) * h; // R.im
       }
+      if (key != null && cache) cache.set(key, col);
     }
-  });
+    for (let c = 0; c < 4; c++) { const b = c * plane + f, cb = c * BINS; for (let k = 0; k < BINS; k++) out[b + k * FRAMES] = col[cb + k]; }
+  }
+  cache?.prune(segStart);
   return out;
 }
 
@@ -100,4 +134,45 @@ export function stemRegion(x: Float32Array, xt: Float32Array, stem: number, ch: 
   const base = (stem * 2 + ch) * SEGMENT;
   for (let i = 0; i < out.length; i++) out[i] += xt[base + a + i];
   return out;
+}
+
+/**
+ * Both channels of one stem over [a, b) in one go: frequency branch (iSTFT) + time branch. The two real channels
+ * share one inverse FFT (left spectrum + i * right spectrum), so it costs half of two stemRegion calls.
+ */
+export function stemRegionPair(x: Float32Array, xt: Float32Array, stem: number, a: number, b: number): [Float32Array, Float32Array] {
+  const len = b - a;
+  const accL = new Float64Array(len), accR = new Float64Array(len), env = new Float64Array(len);
+  const re = new Float32Array(NFFT), im = new Float32Array(NFFT);
+  const P = BINS * FRAMES, pL = stem * 4 * P, pLi = pL + P, pR = pL + 2 * P, pRi = pL + 3 * P;
+  const scale = Math.sqrt(NFFT) / NFFT;
+  for (let f = -2; f < FRAMES + 2; f++) {
+    const s0 = frameCentre(f) - NFFT / 2;
+    if (s0 >= b || s0 + NFFT <= a) continue;
+    const real = f >= 0 && f < FRAMES;
+    if (real) {
+      re.fill(0); im.fill(0);
+      // DC: only the real parts count (the imaginary ones only ever reach the discarded imaginary output)
+      re[0] = x[pL + f]; im[0] = x[pR + f];
+      for (let k = 1; k < BINS; k++) {
+        const o = k * FRAMES + f, lr = x[pL + o], li = x[pLi + o], rr = x[pR + o], ri = x[pRi + o];
+        re[k] = lr - ri; im[k] = li + rr;
+        re[NFFT - k] = lr + ri; im[NFFT - k] = rr - li;
+      }
+      fft.transform(re, im, true);
+    }
+    const i0 = Math.max(0, a - s0), i1 = Math.min(NFFT, b - s0);
+    for (let i = i0; i < i1; i++) {
+      const o = s0 + i - a, w = win[i];
+      if (real) { accL[o] += re[i] * scale * w; accR[o] += im[i] * scale * w; }
+      env[o] += w * w;
+    }
+  }
+  const L = new Float32Array(len), R = new Float32Array(len);
+  const bL = (stem * 2) * SEGMENT + a, bR = (stem * 2 + 1) * SEGMENT + a;
+  for (let i = 0; i < len; i++) {
+    const e = env[i] > 1e-8 ? 1 / env[i] : 0;
+    L[i] = accL[i] * e + xt[bL + i]; R[i] = accR[i] * e + xt[bR + i];
+  }
+  return [L, R];
 }

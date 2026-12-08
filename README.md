@@ -17,12 +17,29 @@ treble at the ends), and every kick drum sends a wave in from both ends.
 
 ## How live separation works
 
-HT-Demucs works on fixed ~7.8 s segments. Every *step* (2 s, raised automatically to 4 or 6 s on slower
-graphics cards) the worker separates the latest 7.8 s, keeps only the step-long slice that ends 0.5 s before the segment
-edge, and crossfades it onto the previous slice. Delay is roughly step + 0.5 s + compute time, and
-the GPU has to run faster than real time by a factor of about 7.8 s / step. The page explains the
-current delay and whether the computer is keeping up, in plain words. If the GPU falls behind, it
-skips ahead instead of drifting.
+HT-Demucs works on fixed ~7.8 s segments. Every *step* the worker separates the latest 7.8 s, keeps only the
+step-long slice that ends 0.5 s before the segment edge, and crossfades it onto the previous slice. Delay is roughly
+step + 0.5 s + compute time. Every step separates a whole 7.8 s segment, so a shorter step means more work: the graphics
+card has to run faster than real time by a factor of about 7.8 s / step. melostem starts at the shortest step (0.5 s)
+to keep the delay low and the card busy, moves to 1, 2, 4 or 6 s steps if the card can't keep up, and moves back down
+once it has been comfortably fast for a while. The page explains the current delay and whether the computer is keeping
+up, in plain words. If the GPU falls behind, it skips ahead instead of drifting. While the model loads, one silent
+separation warms it up (the first run compiles the GPU shaders), so the first song doesn't pay for that.
+
+The work around the model is kept small: steps are whole numbers of STFT hops, so each window reuses the spectrogram
+frames already computed for the previous one, and the left and right channels share one FFT in both the STFT and the
+inverse STFT (about 37 ms per 0.5 s step instead of about 150 ms on one CPU core).
+
+**Recording uses the graphics card too.** While a take is recorded under *Add music to your video, live*, or an AI edit
+is rendered, separation works on steps of at least 1 s. Moving to a longer step never restarts the stream: the next
+piece starts where the last one ended, the music waits a moment while it is gathered, and the recording pauses with
+it, so the take has no gap and no skipped music. Shorter steps (which restart the stream to cut the delay) wait until
+nothing is being recorded.
+
+**Files are not separated live.** A song file opened with **Open a file** is decoded in full and separated ahead of
+where it plays (5 s blocks, each cut from the middle of its own 7.8 s window, up to 20 s ahead), so it starts after a
+single separation and plays without delay. Play, pause and seeking on the file's player are followed. If the browser
+can't decode the file, it falls back to live separation.
 
 The model (about 126 MB, the fp16 split build from
 [monteslu/htdemucs-web-onnx](https://huggingface.co/monteslu/htdemucs-web-onnx)) downloads on first
