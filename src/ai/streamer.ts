@@ -24,7 +24,8 @@ export class Streamer {
 
   constructor(
     private separate: Separate,
-    private onBlock: (stems: Float32Array[], ms: number) => void,
+    /** `lag`: samples between the newest sample heard and the first sample of this block, when it is handed out. */
+    private onBlock: (stems: Float32Array[], ms: number, lag: number) => void,
     private onSkip: () => void,
     public hop = 88200,
     public margin = 22050,
@@ -76,7 +77,7 @@ export class Streamer {
           data.push(out); tail.push(seg.slice(hop, hop + XF));
         });
         this.prevTail = tail;
-        this.onBlock(data, performance.now() - t0);
+        this.onBlock(data, performance.now() - t0, this.total - (b - hop + end - SEGMENT));
       }
     } finally { this.busy = false; }
   }

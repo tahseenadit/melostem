@@ -11,8 +11,8 @@ const identity = async (l: Float32Array, r: Float32Array) => {
 
 describe('Streamer', () => {
   it('emits contiguous blocks that reproduce the input stream (slices + crossfades are seamless)', async () => {
-    const hop = 44100, blocks: Float32Array[][] = [];
-    const s = new Streamer(identity, (d) => blocks.push(d), () => {}, hop, 22050);
+    const hop = 44100, blocks: Float32Array[][] = [], lags: number[] = [];
+    const s = new Streamer(identity, (d, _ms, lag) => { blocks.push(d); lags.push(lag); }, () => {}, hop, 22050);
     s.running = true;
     const sig = (n: number) => 0.4 * Math.sin(2 * Math.PI * 233 * n / 44100) + 0.2 * Math.sin(2 * Math.PI * 1777 * n / 44100);
     const total = 44100 * 5;
@@ -31,6 +31,8 @@ describe('Streamer', () => {
       }
     });
     expect(err).toBeLessThan(1e-3);
+    // each block is handed out once step + margin of audio after its first sample has been heard (within one 4096-sample chunk)
+    for (const lag of lags) { expect(lag).toBeGreaterThanOrEqual(hop + 22050); expect(lag).toBeLessThan(hop + 22050 + 4096); }
   }, 60000);
 });
 
