@@ -188,7 +188,13 @@ dialog#copyright p { color: var(--dim); }
 .trrec i { width: 12px; height: 12px; border-radius: 50%; background: var(--red); }
 .track.rec .trrec i { animation: blink 1.2s steps(2, start) infinite; }
 .track audio { width: 100%; }
-.track audio[hidden], .mixer[hidden] { display: none; }
+.track audio[hidden], .mixer[hidden], .trdl[hidden] { display: none; }
+.trdl { align-self: flex-start; text-decoration: none; }
+.qrec { display: inline-flex; gap: 8px; align-items: center; padding-left: 10px; margin-left: 2px; border-left: 1px solid var(--line); }
+.qrec select { max-width: 230px; }
+#qrec.on { background: var(--red); border-color: var(--red); color: #fff; }
+#qrec.on i { background: #fff; border-radius: 2px; }
+.check:has(input:disabled) { opacity: .45; cursor: default; }
 .mixer { margin-top: 14px; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: #0d0a0a; display: flex; flex-direction: column; gap: 10px; }
 .mixer h3 { margin: 0; font: 700 22px/1.1 "Big Shoulders Display", sans-serif; }
 .mixer .small { margin: 0; color: var(--dim); font-size: 13px; max-width: 80ch; }

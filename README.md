@@ -64,7 +64,10 @@ changes you make while it records. It only records while music actually plays, s
 Track 2 records a microphone or any audio input, while track 1 plays back so you can sing along (use headphones).
 Both are recorded as raw samples on the page's audio clock, so they start on the same sample. The mixer sets each
 track's volume and the input's timing (it starts at the sound card's measured delay), previews the mix, and downloads
-it as a 16-bit WAV file. If the mix would clip, it is scaled down. Code: `src/mix/`.
+it as a 16-bit WAV file. If the mix would clip, it is scaled down. Each track can also be downloaded on its own.
+A quick **Record** button next to *Karaoke: vocals off* records the song, or the input picked in the menu beside it,
+without scrolling. *Play the music track while recording* becomes available once a song is recorded. Voice takes are
+recorded in mono and kept as one clean channel raised to a good level (at most 8x). Code: `src/mix/`.
 
 ## Run it
 
