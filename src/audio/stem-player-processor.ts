@@ -28,20 +28,26 @@ class StemPlayer extends AudioWorkletProcessor {
   private cap: Float32Array[] | null = null;
   private capFrame = 0;
   private capN = 0;
+  /** Generation of the current stream; blocks stamped with an older one (from before a reset) are dropped. */
+  private gen = 0;
+  /** Port to the AI worker: blocks come in, and the amount of audio waiting goes back (files are separated ahead). */
+  private ai: MessagePort | null = null;
 
   constructor() {
     super();
     this.port.onmessage = (e: MessageEvent) => {
       const d = e.data;
-      if (d.port) (d.port as MessagePort).onmessage = (m: MessageEvent) => this.onBlock(m.data);
+      if (d.port) { this.ai = d.port as MessagePort; this.ai.onmessage = (m: MessageEvent) => this.onBlock(m.data); }
       if (d.gains) this.gains = d.gains.slice();
       if (typeof d.capture === 'boolean') { this.capture = d.capture; if (!d.capture) { this.flushCap(); } }
-      if (d.type === 'reset') { this.q = []; this.buffered = 0; this.playing = false; }
+      if (d.type === 'reset') { this.q = []; this.buffered = 0; this.playing = false; this.gen = d.gen ?? this.gen; }
     };
   }
 
-  private onBlock(d: { type: string; data: Float32Array[] }) {
-    if (d.type !== 'stems') return;
+  private reportAhead() { this.ai?.postMessage({ type: 'ahead', gen: this.gen, seconds: this.buffered / sampleRate }); }
+
+  private onBlock(d: { type: string; data: Float32Array[]; gen?: number }) {
+    if (d.type !== 'stems' || (d.gen ?? 0) !== this.gen) return;
     const len = d.data[0].length;
     // Mark which ~3 ms frames hold sound (all instruments, before the mute switches).
     const loud = new Uint8Array(Math.ceil(len / FRAME));
@@ -55,6 +61,7 @@ class StemPlayer extends AudioWorkletProcessor {
     }
     this.q.push({ data: d.data, pos: 0, len, loud });
     this.buffered += len;
+    this.reportAhead();
   }
 
   private flushCap() {
@@ -122,6 +129,7 @@ class StemPlayer extends AudioWorkletProcessor {
         playing: this.playing,
         underruns: this.underruns,
       });
+      this.reportAhead();
       this.acc = [0, 0, 0, 0];
       this.accN = 0;
     }

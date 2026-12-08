@@ -8,7 +8,7 @@
  */
 import * as ort from 'onnxruntime-web/webgpu';
 import { SEGMENT, BINS, FRAMES, spectrogram } from './demucs-dsp';
-import { Streamer } from './streamer';
+import { FileStreamer, Streamer } from './streamer';
 
 ort.env.wasm.numThreads = 1; // no cross-origin isolation needed (the wasm file is bundled by Vite)
 
@@ -66,9 +66,21 @@ async function load(base: string) {
     }));
     post({ type: 'progress', phase: 'compile', done: i + 1, total: pieces.length });
   }
+  // Warm-up: the first run compiles the graphics card's shaders, which can take seconds. Do it now on silence,
+  // so it never delays the first song (and can't make the app think the card is too slow).
+  post({ type: 'progress', phase: 'warmup' });
+  await separate(new Float32Array(SEGMENT), new Float32Array(SEGMENT));
 }
 
-async function separate(L: Float32Array, R: Float32Array): Promise<{ x: Float32Array; xt: Float32Array }> {
+/** One separation at a time: the model's pieces must never run in two overlapping calls. */
+let lock: Promise<unknown> = Promise.resolve();
+function separate(L: Float32Array, R: Float32Array): Promise<{ x: Float32Array; xt: Float32Array }> {
+  const run = lock.then(() => separateNow(L, R));
+  lock = run.catch(() => {});
+  return run;
+}
+
+async function separateNow(L: Float32Array, R: Float32Array): Promise<{ x: Float32Array; xt: Float32Array }> {
   if (!manifest) throw new Error('model not loaded');
   const mix = new Float32Array(SEGMENT * 2); mix.set(L, 0); mix.set(R, SEGMENT);
   const env = new Map<string, ort.Tensor>();
@@ -96,16 +108,43 @@ async function separate(L: Float32Array, R: Float32Array): Promise<{ x: Float32A
   return { x, xt };
 }
 
+/** Matches the stem player's generation: blocks from before a restart are dropped there. */
+let gen = 0;
+const sendStems = (data: Float32Array[]) => playerPort?.postMessage({ type: 'stems', data, gen }, data.map((d) => d.buffer));
+
 streamer = new Streamer(
   separate,
   (data, ms) => {
-    playerPort?.postMessage({ type: 'stems', data }, data.map((d) => d.buffer));
+    sendStems(data);
     post({ type: 'stats', ms, realtime: (streamer.hop / 44100 * 1000) / ms, latency: (streamer.hop + streamer.margin) / 44100 + ms / 1000 + 0.3 }); // + player pre-buffer
   },
   () => post({ type: 'skip' }),
 );
 const push = (l: Float32Array, r: Float32Array) =>
   streamer.push(l, r).catch((e) => { streamer.running = false; post({ type: 'error', message: (e as Error).message }); });
+
+// ---------- files: separated ahead of the playhead ----------
+let file: FileStreamer | null = null;
+/** Seconds of separated audio waiting in the player (reported by the player). */
+let ahead = 0;
+const AHEAD = 20; // keep about this many seconds ready (more only costs memory)
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function fileLoop(g: number, pos: number) {
+  const f = file; if (!f) return;
+  while (g === gen && pos < f.length) {
+    while (g === gen && ahead > AHEAD) await sleep(100);
+    if (g !== gen) return;
+    const t0 = performance.now();
+    const data = await f.block(pos);
+    if (g !== gen) return;
+    const ms = performance.now() - t0;
+    ahead += data[0].length / 44100;
+    sendStems(data);
+    post({ type: 'stats', ms, realtime: (f.hop / 44100 * 1000) / ms, latency: 0, file: true });
+    pos += f.hop;
+  }
+}
 
 self.onmessage = async (e: MessageEvent) => {
   const d = e.data;
@@ -114,12 +153,15 @@ self.onmessage = async (e: MessageEvent) => {
     else if (d.type === 'ports') {
       (d.tap as MessagePort).onmessage = (m: MessageEvent) => { if (m.data.type === 'audio') push(m.data.l, m.data.r); };
       playerPort = d.player as MessagePort;
+      playerPort.onmessage = (m: MessageEvent) => { if (m.data.type === 'ahead' && m.data.gen === gen) ahead = m.data.seconds; };
     } else if (d.type === 'config') {
       if (d.hop) streamer.hop = Math.round(d.hop * 44100);
       if (d.margin != null) streamer.margin = Math.round(d.margin * 44100);
       streamer.reset();
-    } else if (d.type === 'start') { streamer.reset(); streamer.running = true; }
-    else if (d.type === 'stop') { streamer.running = false; }
+    } else if (d.type === 'start') { gen = d.gen ?? gen; streamer.reset(); streamer.running = true; }
+    else if (d.type === 'stop') { gen = d.gen ?? gen; streamer.running = false; streamer.reset(); }
+    else if (d.type === 'file') { file = new FileStreamer(separate, d.l, d.r); }
+    else if (d.type === 'fileplay') { streamer.running = false; gen = d.gen; ahead = 0; void fileLoop(gen, d.pos).catch((err) => post({ type: 'error', message: (err as Error).message })); }
   } catch (err) {
     post({ type: 'error', message: (err as Error).message });
   }

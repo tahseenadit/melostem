@@ -17,12 +17,19 @@ treble at the ends), and every kick drum sends a wave in from both ends.
 
 ## How live separation works
 
-HT-Demucs works on fixed ~7.8 s segments. Every *step* (2 s, raised automatically to 4 or 6 s on slower
-graphics cards) the worker separates the latest 7.8 s, keeps only the step-long slice that ends 0.5 s before the segment
-edge, and crossfades it onto the previous slice. Delay is roughly step + 0.5 s + compute time, and
-the GPU has to run faster than real time by a factor of about 7.8 s / step. The page explains the
-current delay and whether the computer is keeping up, in plain words. If the GPU falls behind, it
-skips ahead instead of drifting.
+HT-Demucs works on fixed ~7.8 s segments. Every *step* the worker separates the latest 7.8 s, keeps only the
+step-long slice that ends 0.5 s before the segment edge, and crossfades it onto the previous slice. Delay is roughly
+step + 0.5 s + compute time. Every step separates a whole 7.8 s segment, so a shorter step means more work: the graphics
+card has to run faster than real time by a factor of about 7.8 s / step. melostem starts at the shortest step (0.5 s)
+to keep the delay low and the card busy, moves to 1, 2, 4 or 6 s steps if the card can't keep up, and moves back down
+once it has been comfortably fast for a while. The page explains the current delay and whether the computer is keeping
+up, in plain words. If the GPU falls behind, it skips ahead instead of drifting. While the model loads, one silent
+separation warms it up (the first run compiles the GPU shaders), so the first song doesn't pay for that.
+
+**Files are not separated live.** A song file opened with **Open a file** is decoded in full and separated ahead of
+where it plays (5 s blocks, each cut from the middle of its own 7.8 s window, up to 20 s ahead), so it starts after a
+single separation and plays without delay. Play, pause and seeking on the file's player are followed. If the browser
+can't decode the file, it falls back to live separation.
 
 The model (about 126 MB, the fp16 split build from
 [monteslu/htdemucs-web-onnx](https://huggingface.co/monteslu/htdemucs-web-onnx)) downloads on first
