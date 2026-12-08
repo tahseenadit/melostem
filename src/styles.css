@@ -167,3 +167,31 @@ dialog#copyright p { color: var(--dim); }
 .keyhelp summary { cursor: pointer; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; min-height: 32px; display: flex; align-items: center; }
 .keyhelp ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .keyhelp a.btn { min-height: 38px; font-size: 14px; }
+
+/* ---------- beta label ---------- */
+.aihead .beta, .beta { display: inline-block; vertical-align: middle; margin-left: 8px; padding: 2px 9px; border-radius: 99px; font: 700 12px Archivo, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #1a1200; background: #f5b83d; }
+.betanote { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; border: 1px solid #f5b83d55; background: #f5b83d14; color: var(--ink); font-size: 14px; max-width: 80ch; }
+
+/* ---------- record your own mix ---------- */
+.mixp { padding-top: 28px; padding-bottom: 8px; }
+.mixhead { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; color: var(--dim); }
+.mixhead h2 { margin: 0; color: var(--ink); font-size: clamp(26px, 3vw, 34px); }
+.mixtracks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 14px; }
+.track { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); }
+.track.rec { border-color: var(--red); box-shadow: 0 0 0 1px var(--red), 0 0 30px #e3262f33; }
+.trhead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.trhead b { font: 700 22px/1.1 "Big Shoulders Display", sans-serif; }
+.trtime { font: 900 30px/1 "Big Shoulders Display", Impact, sans-serif; font-variant-numeric: tabular-nums; color: #5c514b; }
+.track.rec .trtime { color: var(--ink); }
+.trstatus { margin: 0; min-height: 1.4em; color: var(--dim); font-size: 14px; }
+.trrec { gap: 8px; }
+.trrec i { width: 12px; height: 12px; border-radius: 50%; background: var(--red); }
+.track.rec .trrec i { animation: blink 1.2s steps(2, start) infinite; }
+.track audio { width: 100%; }
+.track audio[hidden], .mixer[hidden] { display: none; }
+.mixer { margin-top: 14px; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: #0d0a0a; display: flex; flex-direction: column; gap: 10px; }
+.mixer h3 { margin: 0; font: 700 22px/1.1 "Big Shoulders Display", sans-serif; }
+.mixer .small { margin: 0; color: var(--dim); font-size: 13px; max-width: 80ch; }
+.slider { display: grid; grid-template-columns: 120px minmax(0, 1fr) 70px; gap: 12px; align-items: center; color: var(--dim); font-size: 15px; }
+.slider input { width: 100%; accent-color: var(--red); min-height: 32px; }
+.slider output { color: var(--ink); font-variant-numeric: tabular-nums; text-align: right; }

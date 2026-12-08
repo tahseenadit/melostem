@@ -50,9 +50,21 @@ own `_spec` / `_ispec` in `src/ai/demucs-dsp.ts`.
 
 Upload a video under **Add music to your video, live**, start your song, and press **Record music**. The video plays while melostem records the music you hear (with the instrument switches as they are, changes included) onto it, until you press **Stop recording** or the video ends. **Pause** / **Resume** holds the video and the recording whenever you like. If the music stops or is still buffering, the video and the recording pause at the exact moment the sound stops (the player can see the audio that is about to play) and carry on by themselves when it comes back. You can keep the video's own sound mixed in. The video is recorded in the browser (MediaRecorder: MP4 in Chrome, WebM elsewhere) and never uploaded.
 
-### Fine-tune with AI
+### Fine-tune with AI (beta)
+
+Still in an early stage: the page marks it as beta and says results can be rough.
+
 
 After a recording, **Fine-tune with AI** hands the clip to an AI agent (Claude, with your own API key; OpenAI and Gemini are planned). While audio is shared, melostem keeps a rolling 3-second memory of the separated music; when you record it keeps that lead-in, the recording, and 3 seconds after Stop, so the agent can shift the music against the picture. The agent sees still frames and music measurements (beats, tempo, loudness per instrument, where the voice sings, and the video's cuts and movement peaks), never audio. It works in rounds with tools (`get_frames`, `get_music`, `try_edit`, `ask_user`, `finish`), at most 8, then melostem rebuilds the video with its plan: music offset, trims, instrument switches, music fills (for an advert, the agent asks you from which second to which second you hear it, then replaces that stretch with the same length of music copied from just before or after it, with crossfades at both joins, so nothing shifts in time; dropouts are filled the same way) and effects (lo-fi, reverb, fade in and fade out), which are rendered in the browser with an OfflineAudioContext. If you don't have a key yet, "Don't have an API key?" walks you through it and opens the provider's key page. The key is used from the browser straight to the provider and is only stored if you tick "Remember on this computer". Every download shows a copyright notice first. Code: `src/edit/`.
+
+## Record your own mix
+
+**Record your own mix** has two tracks. Track 1 records the music as you hear it, with your instrument switches and any
+changes you make while it records. It only records while music actually plays, so pauses and buffering leave no gaps.
+Track 2 records a microphone or any audio input, while track 1 plays back so you can sing along (use headphones).
+Both are recorded as raw samples on the page's audio clock, so they start on the same sample. The mixer sets each
+track's volume and the input's timing (it starts at the sound card's measured delay), previews the mix, and downloads
+it as a 16-bit WAV file. If the mix would clip, it is scaled down. Code: `src/mix/`.
 
 ## Run it
 
