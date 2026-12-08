@@ -1,11 +1,13 @@
 import { Engine, STEM_NAMES, type AiStatus } from './audio/engine';
 import { Stage } from './viz/stage';
 import { setupReel } from './reel';
+import { setupMix } from './mix/ui';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const engine = new Engine();
 const stage = new Stage($<HTMLCanvasElement>('cv'));
 setupReel(engine);
+setupMix(engine);
 const status = (s: string) => { $('status').textContent = s; $('status').hidden = !s; };
 
 // ---------- instrument buttons ----------
@@ -140,7 +142,7 @@ requestAnimationFrame(frame);
 {
   const dlg = $<HTMLDialogElement>('copyright');
   let pending: HTMLAnchorElement | null = null;
-  for (const id of ['reeldl', 'aidl']) {
+  for (const id of ['reeldl', 'aidl', 'mixdl']) {
     $(id).addEventListener('click', (e) => {
       const a = e.currentTarget as HTMLAnchorElement;
       if (a.dataset.ok) { delete a.dataset.ok; return; } // confirmed: let the download go through

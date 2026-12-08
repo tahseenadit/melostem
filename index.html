@@ -83,7 +83,8 @@
         </div>
       </div>
       <div class="aiedit" id="aiedit" hidden>
-        <div class="aihead"><h3>✨ Fine-tune with AI</h3><span>An AI agent looks at your video and the music around it, then lines them up: beats on the action, a clean start and end, instruments switched where it helps.</span></div>
+        <div class="aihead"><h3>✨ Fine-tune with AI <span class="beta" title="Early version">Beta</span></h3><span>An AI agent looks at your video and the music around it, then lines them up: beats on the action, a clean start and end, instruments switched where it helps.</span>
+          <p class="betanote"><b>Still in an early stage.</b> Results can be rough or off, so compare the AI edit with your own video before you download it.</p></div>
         <div class="aiform">
           <input id="aigoal" type="text" placeholder="Optional: what should it aim for? e.g. land the drop on the jump, make it lo-fi, cut the advert, smooth ending" />
           <div class="row">
@@ -117,6 +118,34 @@
       </div>
     </div>
   </section>
+  <section class="panel mixp" id="mixp" aria-labelledby="mixtitle">
+    <div class="mixhead"><h2 id="mixtitle">Record your own mix</h2>
+      <span>Record the song with your instrument switches, then record your voice or any audio input over it. Mix the two and download the result.</span></div>
+    <div class="mixtracks">
+      <div class="track" id="trm">
+        <div class="trhead"><b>1 · Music</b><span class="trtime" id="trmtime">0:00</span></div>
+        <p class="trstatus" id="trmstatus" aria-live="polite"></p>
+        <div class="row"><button type="button" class="trrec" id="trmrec"><i aria-hidden="true"></i>Record music</button><button type="button" id="trmstop" disabled>Stop</button></div>
+        <audio id="trmplay" controls hidden></audio>
+      </div>
+      <div class="track" id="tri">
+        <div class="trhead"><b>2 · Your voice or an input</b><span class="trtime" id="tritime">0:00</span></div>
+        <label class="inl">Record from <select id="trisel"><option value="">Pick an input…</option></select></label>
+        <label class="check"><input type="checkbox" id="trialong" checked /> Play the music track while recording (use headphones)</label>
+        <p class="trstatus" id="tristatus" aria-live="polite"></p>
+        <div class="row"><button type="button" class="trrec" id="trirec"><i aria-hidden="true"></i>Record input</button><button type="button" id="tristop" disabled>Stop</button></div>
+        <audio id="triplay" controls hidden></audio>
+      </div>
+    </div>
+    <div class="mixer" id="mixer" hidden>
+      <h3>Mix</h3>
+      <label class="slider"><span>Music volume</span><input type="range" id="mixm" min="0" max="150" value="100" /><output id="mixmv">100%</output></label>
+      <label class="slider"><span>Input volume</span><input type="range" id="mixi" min="0" max="200" value="100" /><output id="mixiv">100%</output></label>
+      <label class="slider"><span>Input timing</span><input type="range" id="mixs" min="-500" max="500" step="10" value="0" /><output id="mixsv">0 ms</output></label>
+      <p class="small">Input timing moves your recording earlier (−) or later (+) against the music. It starts at your computer's measured sound delay; nudge it if your voice sounds behind the beat.</p>
+      <div class="row"><button type="button" id="mixplay">▶ Preview mix</button><a id="mixdl" class="btn primary" href="#" download="melostem-mix.wav">Download mix (WAV)</a></div>
+    </div>
+  </section>
   <dialog id="guide" aria-labelledby="guidetitle">
     <div class="guidehead"><h2 id="guidetitle">How to share audio</h2><button type="button" class="close" id="guideclose" aria-label="Close">✕</button></div>
     <video src="/guide/share-audio.mp4" poster="/guide/share-audio.jpg" controls muted loop playsinline preload="none"></video>
@@ -130,8 +159,8 @@
   </dialog>
   <dialog id="copyright" aria-labelledby="crtitle">
     <h2 id="crtitle">Before you download</h2>
-    <p>melostem does not hold any liability for copyright violations. The music in this video may be protected by copyright, and sharing or publishing it may require permission from the rights holders.</p>
-    <p>Please take caution when using this video, and make sure you have the right to use the music before you post or share it.</p>
+    <p>melostem does not hold any liability for copyright violations. The music in this video or recording may be protected by copyright, and sharing or publishing it may require permission from the rights holders.</p>
+    <p>Please take caution when using it, and make sure you have the right to use the music before you post or share it.</p>
     <div class="row"><button type="button" id="crcancel">Cancel</button><button type="button" class="primary" id="crok">I understand, download</button></div>
   </dialog>
   <footer>AI model: <a href="https://github.com/facebookresearch/demucs">HT-Demucs</a> by Meta AI (MIT), web build by <a href="https://huggingface.co/monteslu/htdemucs-web-onnx">monteslu</a>.</footer>
