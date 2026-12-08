@@ -191,7 +191,6 @@ dialog#copyright p { color: var(--dim); }
 .track audio[hidden], .mixer[hidden], .trdl[hidden] { display: none; }
 .trdl { align-self: flex-start; text-decoration: none; }
 .qrec { display: inline-flex; gap: 8px; align-items: center; padding-left: 10px; margin-left: 2px; border-left: 1px solid var(--line); }
-.qrec select { max-width: 230px; }
 #qrec.on { background: var(--red); border-color: var(--red); color: #fff; }
 #qrec.on i { background: #fff; border-radius: 2px; }
 .check:has(input:disabled) { opacity: .45; cursor: default; }

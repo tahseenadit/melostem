@@ -18,7 +18,7 @@ export function setupMix(engine: Engine) {
   const ac = engine.ac, sr = ac.sampleRate;
   const ready = ac.audioWorklet.addModule(recorderUrl);
   let music: Track | null = null, input: Track | null = null;
-  const along = $<HTMLInputElement>('trialong'), qsrc = $<HTMLSelectElement>('qsrc'), qrec = $<HTMLButtonElement>('qrec'), qtext = $('qrectext');
+  const along = $<HTMLInputElement>('trialong'), qrec = $<HTMLButtonElement>('qrec'), qtext = $('qrectext');
 
   /** A recorder node that collects chunks; `onChunk` sees each one as it arrives (for the timer). */
   async function recorder(onChunk: (frames: number) => void) {
@@ -94,8 +94,6 @@ export function setupMix(engine: Engine) {
       const esc = (t: string) => t.replace(/[<&"]/g, (c) => (c === '<' ? '&lt;' : c === '&' ? '&amp;' : '&quot;'));
       const names = ins.map((d, i) => ({ id: esc(d.deviceId), name: esc(d.label || `Input ${i + 1}`) }));
       sel.innerHTML = names.map((d) => `<option value="${d.id}">${d.name}</option>`).join('');
-      // the quick record menu: the song, or any of the inputs
-      qsrc.innerHTML = '<option value="music">Record the song</option>' + names.map((d) => `<option value="${d.id}">Record ${d.name}</option>`).join('');
       const mic = ins.find((d) => !/blackhole|cable|loopback|soundflower|virtual/i.test(d.label));
       if (mic) sel.value = mic.deviceId;
     } catch { listed = false; iSay('melostem needs permission to use your microphone or inputs. Allow it in the address bar and try again.'); }
@@ -103,7 +101,6 @@ export function setupMix(engine: Engine) {
   sel.addEventListener('pointerdown', () => void listInputs());
   sel.addEventListener('focus', () => void listInputs());
   iSay('Pick a microphone or input. Use headphones, so the music doesn\'t leak into your recording.');
-  sel.addEventListener('change', () => { if (qsrc.value !== 'music') qsrc.value = sel.value; });
 
   let ir: Awaited<ReturnType<typeof recorder>> | null = null, stream: MediaStream | null = null;
   let playback: AudioBufferSourceNode | null = null, outGain = 1, latency = 0;
@@ -153,20 +150,13 @@ export function setupMix(engine: Engine) {
   iRec.onclick = () => void startInput();
   iStop.onclick = () => void stopInput();
 
-  // ---------- quick record, next to the instrument switches ----------
+  // ---------- quick record, next to the instrument switches: records the song ----------
   function quick() {
-    const on = !!(mr || ir);
-    qrec.classList.toggle('on', on); qsrc.disabled = on;
-    qtext.textContent = on ? `Stop ${(mr ? mTime : iTime).textContent}` : 'Record';
-    qrec.setAttribute('aria-label', on ? 'Stop recording' : qsrc.value === 'music' ? 'Record the song' : 'Record the input');
+    qrec.classList.toggle('on', !!mr); qrec.disabled = !!ir;
+    qtext.textContent = mr ? `Stop ${mTime.textContent}` : 'Record';
+    qrec.setAttribute('aria-label', mr ? 'Stop recording' : 'Record the song');
   }
-  qsrc.addEventListener('pointerdown', () => void listInputs());
-  qsrc.addEventListener('focus', () => void listInputs());
-  qsrc.addEventListener('change', () => { if (qsrc.value !== 'music') sel.value = qsrc.value; quick(); });
-  qrec.onclick = () => {
-    if (mr) void stopMusic(); else if (ir) void stopInput();
-    else if (qsrc.value === 'music') void startMusic(); else void startInput();
-  };
+  qrec.onclick = () => { if (mr) void stopMusic(); else void startMusic(); };
   quick();
 
   // ---------- mixer ----------
