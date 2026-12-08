@@ -38,12 +38,6 @@ export interface AiStatus {
   file?: boolean;
   buffering?: boolean;
   slowedDown?: boolean;
-  /** seconds one separation takes on this computer */
-  ms?: number;
-  /** current piece (step) length in seconds */
-  step?: number;
-  /** a file could not be decoded here, so it is separated live */
-  fileFallback?: boolean;
 }
 
 export class Engine {
@@ -74,11 +68,6 @@ export class Engine {
   /** While something is being recorded, the step never goes below this index and never restarts the stream. */
   private minStep = 0;
   private holds = new Map<string, number>();
-  /** Graphics card name, as the browser reports it. */
-  gpu = '';
-  /** Blocks in a row whose measured delay is well above what the step needs (a backlog), and when it was last trimmed. */
-  private lagCount = 0;
-  private lastTrim = 0;
   /** Bumped on every restart; the worker stamps blocks with it and the player drops older ones. */
   private gen = 0;
   /** Set while a file plays from memory: separated ahead of its playhead instead of live. */
@@ -192,7 +181,7 @@ export class Engine {
     anyEl._melostem ??= this.ac.createMediaElementSource(el);
     let song: AudioBuffer | null = null;
     if (file) { try { song = await this.ac.decodeAudioData(await file.arrayBuffer()); } catch { song = null; } }
-    if (!song || !this.worker) { this.setSource(anyEl._melostem); this.ai = { ...this.ai, fileFallback: !!file }; this.onChange(); return; }
+    if (!song || !this.worker) { this.setSource(anyEl._melostem); return; }
     const l = song.getChannelData(0).slice(), r = (song.numberOfChannels > 1 ? song.getChannelData(1) : song.getChannelData(0)).slice();
     this.worker.postMessage({ type: 'file', l, r }, [l.buffer, r.buffer]);
     this.setSource(anyEl._melostem, undefined, el);
@@ -206,8 +195,7 @@ export class Engine {
       this.fileEl = fileEl;
       for (const ev of FILE_EVENTS) fileEl.addEventListener(ev, this.onFileEvent);
     } else node.connect(this.input);
-    this.ai = { ...this.ai, file: !!fileEl, fileFallback: false, speed: undefined, delay: undefined, ms: undefined };
-    this.lagCount = 0;
+    this.ai = { ...this.ai, file: !!fileEl, speed: undefined, delay: undefined };
     this.restartAi();
     this.sourceListeners.forEach((f) => f(true));
     this.onChange();
@@ -261,11 +249,9 @@ export class Engine {
       } else if (d.type === 'ready') {
         this.ai = { state: 'ready', text: 'AI ready', file: !!this.fileEl };
         this.restartAi();
-      } else if (d.type === 'gpu') {
-        this.gpu = d.name;
       } else if (d.type === 'stats') {
-        this.ai = { ...this.ai, state: 'running', speed: d.realtime, delay: d.latency, file: !!d.file, ms: d.ms / 1000, step: d.hop };
-        if (!d.file) { this.adaptStep(d.realtime); this.trimBacklog(d.latency, d.ms / 1000); }
+        this.ai = { ...this.ai, state: 'running', speed: d.realtime, delay: d.latency, file: !!d.file };
+        if (!d.file) this.adaptStep(d.realtime);
       } else if (d.type === 'skip') {
         this.adaptStep(0);
       } else if (d.type === 'error') {
@@ -292,19 +278,6 @@ export class Engine {
   }
 
   /**
-   * If the card fell behind for a while, the music it caught up on stays queued and the delay stays high even once
-   * it keeps up again. When the measured delay sits well above what the current step needs, restart the stream to
-   * drop that backlog (a short gap), at most every 10 s, and never while something is being recorded.
-   */
-  private trimBacklog(delay: number, sec: number) {
-    const want = STEPS[this.step] + 0.5 + sec + 0.3;
-    this.lagCount = delay > want + 0.75 ? this.lagCount + 1 : 0;
-    if (this.lagCount < 3 || this.holds.size || performance.now() - this.lastTrim < 10000) return;
-    this.lagCount = 0; this.lastTrim = performance.now();
-    this.restartAi();
-  }
-
-  /**
    * Longer steps are switched to seamlessly: the stream carries on where it was, the music pauses for a moment
    * while the longer piece is gathered (recordings pause with it, so they stay seamless), and nothing is skipped.
    * Shorter steps restart the stream, dropping what is queued, to actually shrink the delay; that never happens
@@ -312,13 +285,11 @@ export class Engine {
    */
   private setStep(next: number) {
     if (next === this.step) return;
-    // Seamless only while recording (a take must not skip music). Otherwise restart, which also drops any
-    // backlog built up while the card was too slow, so it doesn't stay on as extra delay.
-    const seamless = next > this.step && this.holds.size > 0;
-    this.step = next; this.slowCount = 0; this.fastCount = 0; this.lagCount = 0;
+    const up = next > this.step;
+    this.step = next; this.slowCount = 0; this.fastCount = 0;
     this.ai = { ...this.ai, slowedDown: this.step > 0 };
-    this.worker?.postMessage({ type: 'config', hop: STEPS[this.step], seamless });
-    if (!seamless) this.restartAi();
+    this.worker?.postMessage({ type: 'config', hop: STEPS[this.step], seamless: up });
+    if (!up) this.restartAi();
   }
 
   /**

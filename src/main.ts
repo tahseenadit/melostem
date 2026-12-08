@@ -91,21 +91,17 @@ function describe(a: AiStatus): string {
   if (a.buffering || a.state === 'ready') return a.file
     ? "Starting up: the AI is splitting the first seconds of your file. You'll hear it in a moment."
     : "Starting up: the AI is listening to the first moments of music. You'll hear the song in a moment.";
-  // The numbers behind it, so a slow graphics card is easy to spot (and report).
-  const facts = a.ms ? ` (One split takes ${a.ms.toFixed(2)} s on ${engine.gpu || 'your graphics card'}${a.step && !a.file ? `, in ${a.step.toFixed(1)} s pieces` : ''}.)` : '';
-  if (a.file) return (a.speed && a.speed < 1
+  if (a.file) return a.speed && a.speed < 1
     ? 'Your file is split just ahead of where it plays. Your computer is splitting slower than the music, so it may pause now and then to catch up.'
-    : 'Your file is split ahead of where it plays, so there is no delay.') + facts;
+    : 'Your file is split ahead of where it plays, so there is no delay.';
   const parts: string[] = [];
-  if (a.fileFallback) parts.push("This file couldn't be read ahead in the browser, so it is split live like shared audio.");
-  if (a.delay) parts.push(`You hear the music about ${a.delay.toFixed(1)} seconds after it actually plays, because the AI needs to listen ahead to pull the instruments apart. A video will look a little ahead of its sound.`);
+  if (a.delay) parts.push(`You hear the music about ${Math.round(a.delay)} seconds after it actually plays, because the AI needs to listen a few seconds ahead to pull the instruments apart. A video will look a little ahead of its sound.`);
   if (a.speed) {
     if (a.speed >= 1.5) parts.push('Your computer keeps up comfortably.');
     else if (a.speed >= 1.1) parts.push('Your computer is only just keeping up. If the sound breaks up, close other heavy apps or tabs.');
     else parts.push('Your computer is struggling to keep up, so the sound may skip.');
   }
   if (a.slowedDown) parts.push('To keep up, the AI now works on bigger pieces of music at a time, which adds a little more delay.');
-  if (facts) parts.push(facts.trim());
   return parts.join(' ');
 }
 
