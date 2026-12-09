@@ -9,6 +9,7 @@ import { analyse } from './edit/analysis';
 import { MotionTracker, decodeVideoAudio } from './edit/video';
 import type { Clip, Switch } from './edit/plan';
 import { setupAiEdit } from './edit/ui';
+import { canShareAudio } from './device';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
@@ -87,7 +88,7 @@ export function setupReel(engine: Engine) {
     }, { once: true });
     drop.hidden = true; $('amstudio').hidden = false; $('reelresult').hidden = true;
     recorded = 0; look();
-    say(engine.hasSource ? 'Ready. Press record when the part of the song you want is playing.' : 'Now share audio and start your song, then press record.');
+    say(engine.hasSource ? 'Ready. Press record when the part of the song you want is playing.' : (canShareAudio() ? 'Now share audio and start your song, then press record.' : 'Now open a song file and play it, then press record.'));
   }
 
   /** Music is coming through right now (not paused, not still buffering in the AI). */
@@ -155,7 +156,7 @@ export function setupReel(engine: Engine) {
       : state === 'recording' ? 'Switch instruments any time, every change is recorded.'
       : state === 'paused' ? 'The music stopped, so the recording is paused. It carries on by itself when the music is back.'
       : engine.hasSource ? 'Waiting for the music. Recording starts by itself when it comes through.'
-      : 'Press Share audio and play your song. Recording starts by itself.');
+      : canShareAudio() ? 'Press Share audio and play your song. Recording starts by itself.' : 'Open a song file and play it. Recording starts by itself.');
   }
 
   function finish() {

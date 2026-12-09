@@ -2,6 +2,7 @@ import { Engine, STEM_NAMES, type AiStatus } from './audio/engine';
 import { Stage } from './viz/stage';
 import { setupReel } from './reel';
 import { setupMix } from './mix/ui';
+import { canShareAudio } from './device';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const engine = new Engine();
@@ -32,8 +33,8 @@ $('share').onclick = async () => {
   } catch (e) { status((e as Error).name === 'NotAllowedError' ? 'Sharing was cancelled.' : (e as Error).message); }
 };
 
-// Phones and tablets: browsers there can't capture other tabs or apps (no getDisplayMedia), so offer files instead.
-if (!navigator.mediaDevices?.getDisplayMedia) {
+// Phones and tablets: browsers there can't capture other tabs or apps, so Share audio is desktop only; offer files instead.
+if (!canShareAudio()) {
   $('share').hidden = true; $('inbtn').hidden = true; $('guidebtn').hidden = true;
   status("On phones and tablets, browsers can't listen to other apps or tabs, so Share audio isn't available here. Open a song file instead (an MP3 or a video from your phone), or use melostem on a computer to split songs from YouTube or Spotify.");
 }
@@ -89,7 +90,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
 // ---------- AI status in plain words ----------
 function describe(a: AiStatus): string {
   if (a.state === 'loading' || a.state === 'error') return a.text;
-  if (!engine.hasSource) return 'The AI is ready. Press Share audio or open a file to start.';
+  if (!engine.hasSource) return canShareAudio() ? 'The AI is ready. Press Share audio or open a file to start.' : 'The AI is ready. Open a song file to start.';
   if (a.buffering || a.state === 'ready') return a.file
     ? "Starting up: the AI is splitting the first seconds of your file. You'll hear it in a moment."
     : "Starting up: the AI is listening to the first moments of music. You'll hear the song in a moment.";
