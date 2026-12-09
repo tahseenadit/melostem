@@ -8,6 +8,7 @@
  */
 import recorderUrl from '../audio/pcm-recorder-processor.ts?worker&url';
 import type { Engine } from '../audio/engine';
+import { startHint } from '../device';
 import { encodeWav, joinChunks, mixTracks, prepareVoice, type Track } from './mix';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -52,7 +53,7 @@ export function setupMix(engine: Engine) {
   let mr: Awaited<ReturnType<typeof recorder>> | null = null;
   const mIdle = () => mSay(engine.hasSource
     ? (music ? 'Recorded. Record again to replace it.' : 'Ready. Press Record music when your song is playing. Instrument switches are recorded as you make them.')
-    : (music ? 'Recorded. Share audio or open a file to record again.' : 'Share audio or open a file first, then record the music here.'));
+    : (music ? `Recorded. To record again, ${startHint()}.` : `First ${startHint()}, then record the music here.`));
   /** Records only while music is actually coming out, so pauses and buffering leave no gaps. */
   const follow = () => {
     if (!mr) return;
