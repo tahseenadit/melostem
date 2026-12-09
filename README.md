@@ -39,7 +39,7 @@ nothing is being recorded.
 **Files are not separated live.** A song file opened with **Open a file** is decoded in full and separated ahead of
 where it plays (5 s blocks, each cut from the middle of its own 7.8 s window, up to 20 s ahead), so it starts after a
 single separation and plays without delay. Play, pause and seeking on the file's player are followed. If the browser
-can't decode the file, it falls back to live separation.
+can't decode the file, it falls back to live separation. On phones and tablets, which give a tab much less memory, files are separated live and the warm-up at load time is skipped.
 
 The model (about 126 MB, the fp16 split build from
 [monteslu/htdemucs-web-onnx](https://huggingface.co/monteslu/htdemucs-web-onnx)) downloads on first

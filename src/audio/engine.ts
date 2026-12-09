@@ -7,6 +7,13 @@
  */
 import tapUrl from './tap-processor.ts?worker&url';
 import playerUrl from './stem-player-processor.ts?worker&url';
+import { canShareAudio } from '../device';
+
+/**
+ * Phones and tablets have far less memory per tab, and the browser closes a tab that uses too much ("Can't open
+ * this page"). There, skip the warm-up separation at load time and don't hold a whole decoded song in memory.
+ */
+const LIGHT = !canShareAudio();
 
 /** UI stem order. */
 export const STEM_NAMES = ['Vocals', 'Drums', 'Bass', 'Other'] as const;
@@ -180,7 +187,7 @@ export class Engine {
     const anyEl = el as HTMLMediaElement & { _melostem?: MediaElementAudioSourceNode };
     anyEl._melostem ??= this.ac.createMediaElementSource(el);
     let song: AudioBuffer | null = null;
-    if (file) { try { song = await this.ac.decodeAudioData(await file.arrayBuffer()); } catch { song = null; } }
+    if (file && !LIGHT) { try { song = await this.ac.decodeAudioData(await file.arrayBuffer()); } catch { song = null; } }
     if (!song || !this.worker) { this.setSource(anyEl._melostem); return; }
     const l = song.getChannelData(0).slice(), r = (song.numberOfChannels > 1 ? song.getChannelData(1) : song.getChannelData(0)).slice();
     this.worker.postMessage({ type: 'file', l, r }, [l.buffer, r.buffer]);
@@ -260,7 +267,7 @@ export class Engine {
       this.onChange();
     };
     w.postMessage({ type: 'config', hop: STEPS[this.step], margin: 0.5 });
-    w.postMessage({ type: 'load' });
+    w.postMessage({ type: 'load', warmup: !LIGHT });
   }
 
   /**
