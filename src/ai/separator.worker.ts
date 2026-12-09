@@ -42,7 +42,7 @@ async function fetchCached(url: string, onBytes: (n: number) => void): Promise<A
   return buf.buffer;
 }
 
-async function load(base: string) {
+async function load(base: string, warmup = true) {
   if (!('gpu' in navigator) || !(await (navigator as Navigator).gpu.requestAdapter())) {
     throw new Error('WebGPU is not available in this browser. Use a recent Chrome or Edge on a computer with a graphics card.');
   }
@@ -68,6 +68,7 @@ async function load(base: string) {
   }
   // Warm-up: the first run compiles the graphics card's shaders, which can take seconds. Do it now on silence,
   // so it never delays the first song (and can't make the app think the card is too slow).
+  if (!warmup) return; // phones: not worth the memory at load time
   post({ type: 'progress', phase: 'warmup' });
   await separate(new Float32Array(SEGMENT), new Float32Array(SEGMENT));
 }
@@ -149,7 +150,7 @@ async function fileLoop(g: number, pos: number) {
 self.onmessage = async (e: MessageEvent) => {
   const d = e.data;
   try {
-    if (d.type === 'load') { await load(d.base || DEFAULT_MODEL_BASE); post({ type: 'ready' }); }
+    if (d.type === 'load') { await load(d.base || DEFAULT_MODEL_BASE, d.warmup !== false); post({ type: 'ready' }); }
     else if (d.type === 'ports') {
       (d.tap as MessagePort).onmessage = (m: MessageEvent) => { if (m.data.type === 'audio') push(m.data.l, m.data.r); };
       playerPort = d.player as MessagePort;
