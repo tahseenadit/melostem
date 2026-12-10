@@ -50,18 +50,54 @@ own `_spec` / `_ispec` in `src/ai/demucs-dsp.ts`.
 
 The box in the corner of the stage shows the chord the guitar is playing, at the moment you hear it. It reads the
 **Other** part, which is where HT-Demucs puts the guitars (and also keys and synths, so those can sway it).
-[Essentia.js](https://mtg.github.io/essentia.js/) runs in its own Web Worker: an HPCP chroma every ~93 ms, Essentia's
-`ChordsDetection` (major and minor) over a 1 s window centred on each moment, then a power-chord check. Distorted
-guitar mostly plays power chords (a root and a fifth, no third), so when both thirds are missing the chord is shown
-as e.g. **E5** instead of a guess between E and Em. Silence or nothing clear shows a dash.
 
-Every separated block reaches the stem player before it plays, so the player sends a copy of the Other part to the
-chord worker straight away and counts stream positions as it plays. The page asks which position is at the speakers
-now (the player's last report, the audio clock since then, minus the sound card's output latency) and shows that
-moment's chord. The detector sits behind a small interface (`src/chords/types.ts`), so a server-side model such as BTC
-can replace it without touching the player or the UI. Essentia.js (about 2.5 MB) only loads when music starts.
+The chords come from [BTC](https://github.com/jayg996/BTC-ISMIR19) (Bi-directional Transformer for Chord
+recognition, Park et al., ISMIR 2019, MIT), running on the melostem server (`server/`). The browser halves the Other
+part to 22050 Hz and sends it piece by piece (16-bit PCM, about 44 KB a second). The server keeps about 12 s of each
+stream, computes BTC's log-CQT features with librosa, and labels the last ~10 s at once, so every moment is judged
+with the music around it. The labels are smoothed (probabilities averaged over ~0.5 s, and any chord shorter than
+~0.45 s folded into its neighbours), so the chord holds steady instead of flickering. BTC knows major, minor and "no
+chord". When a chord's third is missing from the guitar's spectrum it is shown as a power chord, e.g. **E5**; this
+check is kept strict (an unclear chord stays E), and `CHORDS_POWER_THIRD_MAX` tunes it.
 
-Essentia.js is licensed under the AGPL-3.0.
+Timing: every separated block reaches the stem player before it plays, so the player passes a copy of the Other part
+to the chord worker straight away and counts stream positions as it plays. The page shows the chord at the position
+at the speakers now (the player's last report, the audio clock since then, minus the sound card's output latency).
+The last few seconds are labelled again with every piece, as more of the music after them is known.
+
+BTC runs in NumPy (`server/btc.py` re-implements the model's forward pass for the original weights), so the server
+needs no PyTorch: about 60 ms of CPU per half second of music. The weights (`server/models/btc_majmin.npz`, 12 MB)
+were converted from the original checkpoint with `server/tools/convert_btc_weights.py`. The detector sits behind a
+small interface (`src/chords/types.ts`), so another model can replace it without touching the player or the UI.
+
+### Running the server
+
+```bash
+pip install -r server/requirements.txt
+npm run build
+npm run server   # http://localhost:8000 serves the site and /api/chords
+```
+
+During development run `npm run server` next to `npm run dev`; Vite forwards `/api` to it. To serve the site from
+somewhere else, set `VITE_CHORDS_URL` at build time and `CHORDS_ALLOW_ORIGINS` on the server.
+
+On **Replit**, the server serves the built site too, so one process is enough. A `.replit` along these lines works:
+
+```toml
+modules = ["nodejs-20", "python-3.11"]
+run = "npm install && npm run build && pip install -r server/requirements.txt && npm run server"
+
+[[ports]]
+localPort = 8000
+externalPort = 80
+
+[deployment]
+build = "npm ci && npm run build && pip install -r server/requirements.txt"
+run = "npm run server"
+```
+
+Each stream's context lives in the server's memory, so deploy on a single instance (a Reserved VM, or Autoscale with
+at most one machine). If a piece lands on another instance, that stream simply starts over there.
 
 ## Add music to your video, live
 
@@ -118,7 +154,8 @@ src/
   ai/streamer.ts              segmenting, slicing and crossfading for live input
   ai/demucs-dsp.ts            demucs-compatible STFT / iSTFT
   viz/stage.ts                dots, waves and the face
-  chords/                     live chord detection (Essentia.js worker, power chords, timeline)
+  chords/                     live chords: worker, BTC server client, timeline
+server/                       chord server (BTC in NumPy, FastAPI), also serves the built site
 ```
 
 Audio never leaves your computer.
