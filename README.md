@@ -46,6 +46,23 @@ The model (about 126 MB, the fp16 split build from
 use and is cached by the browser. STFT pre-processing and iSTFT post-processing reproduce demucs'
 own `_spec` / `_ispec` in `src/ai/demucs-dsp.ts`.
 
+## Live guitar chord
+
+The box in the corner of the stage shows the chord the guitar is playing, at the moment you hear it. It reads the
+**Other** part, which is where HT-Demucs puts the guitars (and also keys and synths, so those can sway it).
+[Essentia.js](https://mtg.github.io/essentia.js/) runs in its own Web Worker: an HPCP chroma every ~93 ms, Essentia's
+`ChordsDetection` (major and minor) over a 1 s window centred on each moment, then a power-chord check. Distorted
+guitar mostly plays power chords (a root and a fifth, no third), so when both thirds are missing the chord is shown
+as e.g. **E5** instead of a guess between E and Em. Silence or nothing clear shows a dash.
+
+Every separated block reaches the stem player before it plays, so the player sends a copy of the Other part to the
+chord worker straight away and counts stream positions as it plays. The page asks which position is at the speakers
+now (the player's last report, the audio clock since then, minus the sound card's output latency) and shows that
+moment's chord. The detector sits behind a small interface (`src/chords/types.ts`), so a server-side model such as BTC
+can replace it without touching the player or the UI. Essentia.js (about 2.5 MB) only loads when music starts.
+
+Essentia.js is licensed under the AGPL-3.0.
+
 ## Add music to your video, live
 
 Upload a video under **Add music to your video, live**, start your song, and press **Record music**. The video plays while melostem records the music you hear (with the instrument switches as they are, changes included) onto it, until you press **Stop recording** or the video ends. **Pause** / **Resume** holds the video and the recording whenever you like. If the music stops or is still buffering, the video and the recording pause at the exact moment the sound stops (the player can see the audio that is about to play) and carry on by themselves when it comes back. You can keep the video's own sound mixed in. The video is recorded in the browser (MediaRecorder: MP4 in Chrome, WebM elsewhere) and never uploaded.
@@ -101,6 +118,7 @@ src/
   ai/streamer.ts              segmenting, slicing and crossfading for live input
   ai/demucs-dsp.ts            demucs-compatible STFT / iSTFT
   viz/stage.ts                dots, waves and the face
+  chords/                     live chord detection (Essentia.js worker, power chords, timeline)
 ```
 
 Audio never leaves your computer.

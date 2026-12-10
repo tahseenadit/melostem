@@ -61,6 +61,15 @@ dialog#guide video { width: 100%; border-radius: 10px; background: #000; aspect-
 dialog#guide ol { margin: 14px 0 8px; padding-left: 22px; line-height: 1.6; }
 dialog#guide .small { color: var(--dim); font-size: 14px; margin: 0; }
 
+/* live guitar chord over the stage */
+.chord { position: absolute; top: 14px; left: 16px; display: flex; flex-direction: column; align-items: flex-start; padding: 8px 14px 10px; border-radius: 12px; background: rgba(21, 17, 17, .72); border: 1px solid var(--line); pointer-events: auto; z-index: 2; min-width: 84px; }
+.chord[hidden] { display: none; }
+.chord small { color: var(--dim); font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
+.chord b { font: 900 40px/1.05 'Big Shoulders Display', Archivo, sans-serif; color: var(--ink); transition: color .15s; }
+.chord b.none { color: var(--dim); }
+.chord.loading b { font-size: 16px; font-weight: 600; color: var(--dim); font-family: Archivo, sans-serif; }
+@media (max-width: 600px) { .chord b { font-size: 30px; } }
+
 /* waiting-for-music animation over the stage */
 .loader { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(10, 8, 8, .55); text-align: center; pointer-events: none; animation: loader-in .3s ease; }
 .loader[hidden] { display: none; }
