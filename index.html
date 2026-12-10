@@ -32,7 +32,8 @@
 
   <div class="stage"><canvas id="cv" aria-label="Dots that dance to the music around a face"></canvas>
     <div class="chord" id="chord" hidden title="Worked out live by the BTC chord model from the Other part, which holds the guitars but also keys and synths. A chord with a 5, like E5, is a power chord: a root and a fifth with no third, the usual distorted guitar chord.">
-      <small>Guitar chord</small><b id="chordname" aria-live="off">–</b>
+      <small>Guitar chord</small>
+      <div class="chordrow"><b id="chordname" aria-live="off">–</b><div id="chorddiag" class="chorddiag" role="img" hidden></div></div>
     </div>
     <div class="loader" id="loader" hidden role="status">
       <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -55,10 +56,11 @@
     <div class="stemhead">
       <h2>Instruments</h2>
       <div class="row"><button id="karaoke" type="button">Karaoke: vocals off</button><button id="allon" type="button">All on</button>
+        <button id="chordsbtn" type="button" class="chordsbtn" aria-pressed="false" title="Show the chord the guitar plays, with how to play it (G)"><span aria-hidden="true">🎸</span> Guitar chords</button>
         <span class="qrec"><button type="button" class="trrec" id="qrec" aria-label="Record the song"><i aria-hidden="true"></i><span id="qrectext">Record</span></button></span></div>
     </div>
     <div class="stems" id="stems"></div>
-    <p class="hint">Keys: <kbd>V</kbd> karaoke, <kbd>1</kbd>–<kbd>4</kbd> switch an instrument on or off.</p>
+    <p class="hint">Keys: <kbd>V</kbd> karaoke, <kbd>G</kbd> guitar chords, <kbd>1</kbd>–<kbd>4</kbd> switch an instrument on or off.</p>
   </section>
   <section class="panel am" id="am" aria-labelledby="amtitle">
     <input type="file" id="reelfile" accept="video/*" class="vh" />
