@@ -1,6 +1,6 @@
 /**
- * Chord detection, kept behind one small interface so the detector can be swapped (Essentia.js in the browser
- * today; a server-side model such as BTC later) without touching the player, the timeline or the UI.
+ * Chord detection, kept behind one small interface so the detector can be swapped (today the BTC model on the
+ * melostem server) without touching the player, the timeline or the UI.
  *
  * Positions are counted in samples of the separated stream as the stem player queues it, starting at 0 for every
  * new stream (generation). The player reports which position is being heard, so a chord is shown exactly when its

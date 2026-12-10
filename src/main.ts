@@ -123,12 +123,13 @@ const chordBox = $('chord'), chordName = $('chordname');
 let shownChord = '', heldAt = 0;
 /** Show the chord being heard. Brief gaps (nothing known for this instant yet) keep the last chord for a moment. */
 function showChord(now: number) {
-  const on = engine.hasSource && engine.chordState !== 'off' && engine.chordState !== 'error';
+  const on = engine.hasSource && engine.chordState !== 'off';
   if (chordBox.hidden === on) chordBox.hidden = !on;
   if (!on) { shownChord = ''; return; }
-  chordBox.classList.toggle('loading', engine.chordState === 'loading');
+  const idle = engine.chordState !== 'ready';
+  chordBox.classList.toggle('loading', idle);
   let text: string;
-  if (engine.chordState === 'loading') text = 'Loading…';
+  if (idle) text = engine.chordState === 'loading' ? 'Connecting…' : 'Chord server offline';
   else {
     const c = engine.chordNow();
     if (c === undefined && now - heldAt < 1500) return;

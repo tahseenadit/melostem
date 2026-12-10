@@ -249,8 +249,8 @@ export class Engine {
 
   // ---------- chords ----------
   /**
-   * Start the chord worker the first time music comes in (it loads about 2.5 MB of Essentia.js). The player sends it
-   * the "other" stem as each block is queued, so chords are worked out before the audio plays.
+   * Start the chord worker the first time music comes in. The player sends it the "other" stem as each block is
+   * queued, so the chord server has worked the chords out before the audio plays.
    */
   private startChords() {
     if (this.chordWorker || !this.player) return;
