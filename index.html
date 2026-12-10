@@ -31,6 +31,9 @@
   <audio id="player" controls hidden></audio>
 
   <div class="stage"><canvas id="cv" aria-label="Dots that dance to the music around a face"></canvas>
+    <div class="chord" id="chord" hidden title="Worked out live from the Other part, which holds the guitars but also keys and synths. A chord with a 5, like E5, is a power chord: a root and a fifth with no third, the usual distorted guitar chord.">
+      <small>Guitar chord</small><b id="chordname" aria-live="off">–</b>
+    </div>
     <div class="loader" id="loader" hidden role="status">
       <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
       <p>Waiting for music…</p>
@@ -166,7 +169,7 @@
     <p>Please take caution when using it, and make sure you have the right to use the music before you post or share it.</p>
     <div class="row"><button type="button" id="crcancel">Cancel</button><button type="button" class="primary" id="crok">I understand, download</button></div>
   </dialog>
-  <footer>AI model: <a href="https://github.com/facebookresearch/demucs">HT-Demucs</a> by Meta AI (MIT), web build by <a href="https://huggingface.co/monteslu/htdemucs-web-onnx">monteslu</a>.</footer>
+  <footer>AI model: <a href="https://github.com/facebookresearch/demucs">HT-Demucs</a> by Meta AI (MIT), web build by <a href="https://huggingface.co/monteslu/htdemucs-web-onnx">monteslu</a>. Chords: <a href="https://mtg.github.io/essentia.js/">Essentia.js</a> by the Music Technology Group, UPF (AGPL-3.0).</footer>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

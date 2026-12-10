@@ -32,15 +32,21 @@ class StemPlayer extends AudioWorkletProcessor {
   private gen = 0;
   /** Port to the AI worker: blocks come in, and the amount of audio waiting goes back (files are separated ahead). */
   private ai: MessagePort | null = null;
+  /** Port to the chord worker: gets a mono copy of the "other" stem (where the guitar is) as each block arrives. */
+  private chords: MessagePort | null = null;
+  /** Stream position (samples since the stream started) of the next block queued, and of the next sample played. */
+  private queuedPos = 0;
+  private playedPos = 0;
 
   constructor() {
     super();
     this.port.onmessage = (e: MessageEvent) => {
       const d = e.data;
       if (d.port) { this.ai = d.port as MessagePort; this.ai.onmessage = (m: MessageEvent) => this.onBlock(m.data); }
+      if (d.chordPort) this.chords = d.chordPort as MessagePort;
       if (d.gains) this.gains = d.gains.slice();
       if (typeof d.capture === 'boolean') { this.capture = d.capture; if (!d.capture) { this.flushCap(); } }
-      if (d.type === 'reset') { this.q = []; this.buffered = 0; this.playing = false; this.gen = d.gen ?? this.gen; }
+      if (d.type === 'reset') { this.q = []; this.buffered = 0; this.playing = false; this.gen = d.gen ?? this.gen; this.queuedPos = 0; this.playedPos = 0; }
     };
   }
 
@@ -59,6 +65,12 @@ class StemPlayer extends AudioWorkletProcessor {
         if (Math.abs(l) > QUIET || Math.abs(r) > QUIET) loud[f] = 1;
       }
     }
+    if (this.chords) { // the guitar part, ahead of when it plays: the chord is ready by the time it is heard
+      const x = new Float32Array(len), l = d.data[4], r = d.data[5];
+      for (let i = 0; i < len; i++) x[i] = (l[i] + r[i]) * 0.5;
+      this.chords.postMessage({ type: 'other', gen: this.gen, start: this.queuedPos, sr: sampleRate, x }, [x.buffer]);
+    }
+    this.queuedPos += len;
     this.q.push({ data: d.data, pos: 0, len, loud });
     this.buffered += len;
     this.reportAhead();
@@ -119,6 +131,7 @@ class StemPlayer extends AudioWorkletProcessor {
       L[i] = l; R[i] = r;
       this.accN++;
       this.buffered--;
+      this.playedPos++;
       if (++b.pos >= b.len) this.q.shift();
     }
     if (this.accN >= 2048) {
@@ -128,6 +141,8 @@ class StemPlayer extends AudioWorkletProcessor {
         buffered: this.buffered / sampleRate,
         playing: this.playing,
         underruns: this.underruns,
+        // which stream sample is at the output at audio-clock frame `frame` (for showing chords as they are heard)
+        gen: this.gen, pos: this.playedPos, frame: currentFrame + n,
       });
       this.reportAhead();
       this.acc = [0, 0, 0, 0];

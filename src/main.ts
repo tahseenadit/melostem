@@ -118,6 +118,26 @@ engine.onChange = () => {
 };
 engine.onChange();
 
+// ---------- live guitar chord ----------
+const chordBox = $('chord'), chordName = $('chordname');
+let shownChord = '', heldAt = 0;
+/** Show the chord being heard. Brief gaps (nothing known for this instant yet) keep the last chord for a moment. */
+function showChord(now: number) {
+  const on = engine.hasSource && engine.chordState !== 'off' && engine.chordState !== 'error';
+  if (chordBox.hidden === on) chordBox.hidden = !on;
+  if (!on) { shownChord = ''; return; }
+  chordBox.classList.toggle('loading', engine.chordState === 'loading');
+  let text: string;
+  if (engine.chordState === 'loading') text = 'Loading…';
+  else {
+    const c = engine.chordNow();
+    if (c === undefined && now - heldAt < 1500) return;
+    heldAt = now;
+    text = c ? c.name : '–';
+  }
+  if (text !== shownChord) { shownChord = text; chordName.textContent = text; chordName.classList.toggle('none', text === '–'); }
+}
+
 // ---------- render ----------
 const bins = new Uint8Array(engine.analyser.frequencyBinCount);
 let lastText = 0;
@@ -125,6 +145,7 @@ function frame() {
   engine.analyser.getByteFrequencyData(bins);
   stage.frame({ bins, hz: engine.ac.sampleRate / engine.analyser.fftSize, active: engine.hasSource });
   const now = performance.now();
+  showChord(now);
   const loader = $('loader'), wait = engine.waiting;
   if (loader.hidden === wait) loader.hidden = !wait;
   if (now - lastText > 120) {

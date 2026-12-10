@@ -8,6 +8,8 @@
 import tapUrl from './tap-processor.ts?worker&url';
 import playerUrl from './stem-player-processor.ts?worker&url';
 import { canShareAudio } from '../device';
+import { ChordTimeline } from '../chords/timeline';
+import type { ChordLabel } from '../chords/types';
 
 /**
  * Phones and tablets have far less memory per tab, and the browser closes a tab that uses too much ("Can't open
@@ -66,6 +68,8 @@ export class Engine {
   readonly sourceListeners = new Set<(on: boolean) => void>();
   /** Called whenever an instrument switch changes. */
   readonly stemListeners = new Set<() => void>();
+  /** Live chord detection on the "other" stem: loading, working, or unavailable (with why). */
+  chordState: 'off' | 'loading' | 'ready' | 'error' = 'off';
   ai: AiStatus = { state: 'loading', text: 'Getting the AI ready…', progress: 0 };
   onChange: () => void = () => {};
 
@@ -86,6 +90,10 @@ export class Engine {
   private source?: AudioNode;
   private stream?: MediaStream;
   private ready: Promise<void>;
+  private chordWorker?: Worker;
+  private readonly chords = new ChordTimeline();
+  /** Last report from the player: stream sample `pos` of generation `gen` was at the output at audio frame `frame`. */
+  private heard = { gen: -1, pos: 0, frame: 0, playing: false };
 
   constructor() {
     this.out.connect(this.analyser);
@@ -108,6 +116,7 @@ export class Engine {
       if (e.data.type === 'cap') { this.onCapture?.(e.data.frame, e.data.data); return; }
       if (e.data.type !== 'level') return;
       this.levels = UI_TO_AI.map((a) => e.data.rms[a]);
+      this.heard = { gen: e.data.gen, pos: e.data.pos, frame: e.data.frame, playing: e.data.playing };
       const buffering = !e.data.playing && !!this.source;
       if (buffering !== this.ai.buffering) { this.ai = { ...this.ai, buffering }; this.onChange(); }
     };
@@ -196,6 +205,7 @@ export class Engine {
 
   private setSource(node: AudioNode, stream?: MediaStream, fileEl?: HTMLMediaElement) {
     this.stopSource();
+    this.startChords();
     this.source = node; this.stream = stream;
     if (fileEl) {
       // Not connected to the input: the element is muted (its sound goes nowhere) and the separated file plays instead.
@@ -235,6 +245,40 @@ export class Engine {
     const g = [0, 0, 0, 0];
     this.stems.forEach((v, ui) => (g[UI_TO_AI[ui]] = v ? 1 : 0));
     this.player?.port.postMessage({ gains: g });
+  }
+
+  // ---------- chords ----------
+  /**
+   * Start the chord worker the first time music comes in (it loads about 2.5 MB of Essentia.js). The player sends it
+   * the "other" stem as each block is queued, so chords are worked out before the audio plays.
+   */
+  private startChords() {
+    if (this.chordWorker || !this.player) return;
+    const w = new Worker(new URL('../chords/chords.worker.ts', import.meta.url), { type: 'module' });
+    this.chordWorker = w; this.chordState = 'loading';
+    const ch = new MessageChannel();
+    this.player.port.postMessage({ chordPort: ch.port1 }, [ch.port1]);
+    w.postMessage({ port: ch.port2 }, [ch.port2]);
+    w.onmessage = (e) => {
+      const d = e.data;
+      if (d.type === 'segments') this.chords.add(d.gen, d.segs);
+      else if (d.type === 'ready' || d.type === 'error') { this.chordState = d.type; this.onChange(); }
+    };
+    w.onerror = () => { this.chordState = 'error'; this.onChange(); };
+  }
+
+  /**
+   * The chord in the guitar part at the moment you hear it: the stream position at the speakers right now is the
+   * player's last report, moved on by the audio clock since then, minus the output latency of the sound card.
+   * undefined: nothing known for this moment; null: no chord (silence, or nothing clear).
+   */
+  chordNow(): ChordLabel | null | undefined {
+    const h = this.heard, sr = this.ac.sampleRate;
+    if (!this.source || h.gen < 0) return undefined;
+    const since = h.playing ? Math.min(4096, Math.max(0, this.ac.currentTime * sr - h.frame)) : 0;
+    const out = this.ac as AudioContext & { outputLatency?: number };
+    const late = ((out.outputLatency ?? 0) + this.ac.baseLatency) * sr;
+    return this.chords.at(h.gen, h.pos + since - late);
   }
 
   // ---------- AI ----------
