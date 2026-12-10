@@ -34,6 +34,8 @@ class StemPlayer extends AudioWorkletProcessor {
   private ai: MessagePort | null = null;
   /** Port to the chord worker: gets a mono copy of the "other" stem (where the guitar is) as each block arrives. */
   private chords: MessagePort | null = null;
+  /** Only while the chord readout is switched on. */
+  private sendChords = false;
   /** Stream position (samples since the stream started) of the next block queued, and of the next sample played. */
   private queuedPos = 0;
   private playedPos = 0;
@@ -44,6 +46,7 @@ class StemPlayer extends AudioWorkletProcessor {
       const d = e.data;
       if (d.port) { this.ai = d.port as MessagePort; this.ai.onmessage = (m: MessageEvent) => this.onBlock(m.data); }
       if (d.chordPort) this.chords = d.chordPort as MessagePort;
+      if (typeof d.sendChords === 'boolean') this.sendChords = d.sendChords;
       if (d.gains) this.gains = d.gains.slice();
       if (typeof d.capture === 'boolean') { this.capture = d.capture; if (!d.capture) { this.flushCap(); } }
       if (d.type === 'reset') { this.q = []; this.buffered = 0; this.playing = false; this.gen = d.gen ?? this.gen; this.queuedPos = 0; this.playedPos = 0; }
@@ -65,7 +68,7 @@ class StemPlayer extends AudioWorkletProcessor {
         if (Math.abs(l) > QUIET || Math.abs(r) > QUIET) loud[f] = 1;
       }
     }
-    if (this.chords) { // the guitar part, ahead of when it plays: the chord is ready by the time it is heard
+    if (this.chords && this.sendChords) { // the guitar part, ahead of when it plays: the chord is ready by the time it is heard
       const x = new Float32Array(len), l = d.data[4], r = d.data[5];
       for (let i = 0; i < len; i++) x[i] = (l[i] + r[i]) * 0.5;
       this.chords.postMessage({ type: 'other', gen: this.gen, start: this.queuedPos, sr: sampleRate, x }, [x.buffer]);

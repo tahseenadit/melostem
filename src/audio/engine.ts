@@ -70,6 +70,8 @@ export class Engine {
   readonly stemListeners = new Set<() => void>();
   /** Live chord detection on the "other" stem: loading, working, or unavailable (with why). */
   chordState: 'off' | 'loading' | 'ready' | 'error' = 'off';
+  /** The guitar chord readout is switched on (off by default: no audio goes to the chord server while off). */
+  chordsOn = false;
   ai: AiStatus = { state: 'loading', text: 'Getting the AI ready…', progress: 0 };
   onChange: () => void = () => {};
 
@@ -205,7 +207,7 @@ export class Engine {
 
   private setSource(node: AudioNode, stream?: MediaStream, fileEl?: HTMLMediaElement) {
     this.stopSource();
-    this.startChords();
+    if (this.chordsOn) this.startChords();
     this.source = node; this.stream = stream;
     if (fileEl) {
       // Not connected to the input: the element is muted (its sound goes nowhere) and the separated file plays instead.
@@ -248,8 +250,18 @@ export class Engine {
   }
 
   // ---------- chords ----------
+  /** Switch the guitar chord readout on or off. */
+  setChords(on: boolean) {
+    this.chordsOn = on;
+    void this.ready.then(() => {
+      if (on && this.source) this.startChords();
+      this.player?.port.postMessage({ sendChords: on });
+    });
+    this.onChange();
+  }
+
   /**
-   * Start the chord worker the first time music comes in. The player sends it the "other" stem as each block is
+   * Start the chord worker the first time chords are switched on with music playing. The player sends it the "other" stem as each block is
    * queued, so the chord server has worked the chords out before the audio plays.
    */
   private startChords() {
@@ -274,7 +286,7 @@ export class Engine {
    */
   chordNow(): ChordLabel | null | undefined {
     const h = this.heard, sr = this.ac.sampleRate;
-    if (!this.source || h.gen < 0) return undefined;
+    if (!this.chordsOn || !this.source || h.gen < 0) return undefined;
     const since = h.playing ? Math.min(4096, Math.max(0, this.ac.currentTime * sr - h.frame)) : 0;
     const out = this.ac as AudioContext & { outputLatency?: number };
     const late = ((out.outputLatency ?? 0) + this.ac.baseLatency) * sr;

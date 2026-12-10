@@ -48,7 +48,10 @@ own `_spec` / `_ispec` in `src/ai/demucs-dsp.ts`.
 
 ## Live guitar chord
 
-The box in the corner of the stage shows the chord the guitar is playing, at the moment you hear it. It reads the
+Press **Guitar chords** (or <kbd>G</kbd>) to show the chord the guitar is playing, at the moment you hear it, with a
+diagram of how to play it on a guitar (standard tuning: open shapes where players know them, otherwise the E- or
+A-shape barre chord lowest on the neck; power chords as root, fifth and octave on the low strings). It is off by default and
+the choice is remembered; while it is off, nothing is sent to the chord server. It reads the
 **Other** part, which is where HT-Demucs puts the guitars (and also keys and synths, so those can sway it).
 
 The chords come from [BTC](https://github.com/jayg996/BTC-ISMIR19) (Bi-directional Transformer for Chord

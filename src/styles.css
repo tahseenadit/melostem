@@ -69,6 +69,17 @@ dialog#guide .small { color: var(--dim); font-size: 14px; margin: 0; }
 .chord b.none { color: var(--dim); }
 .chord.loading b { font-size: 16px; font-weight: 600; color: var(--dim); font-family: Archivo, sans-serif; }
 @media (max-width: 600px) { .chord b { font-size: 30px; } }
+.chordrow { display: flex; align-items: center; gap: 10px; }
+.chorddiag { margin: 2px -4px -6px 0; }
+.chorddiag[hidden] { display: none; }
+.chorddiag svg { display: block; }
+.chorddiag .fret, .chorddiag .str { stroke: #6f625c; stroke-width: 1; }
+.chorddiag .nut { fill: var(--ink); }
+.chorddiag .dot { fill: var(--red); }
+.chorddiag .open { fill: none; stroke: var(--ink); stroke-width: 1.4; }
+.chorddiag .mute, .chorddiag .fr { fill: var(--dim); font: 600 11px Archivo, sans-serif; text-anchor: middle; }
+.chorddiag .fr { text-anchor: start; }
+button.chordsbtn[aria-pressed=true] { background: var(--red); border-color: var(--red); color: #fff; }
 
 /* waiting-for-music animation over the stage */
 .loader { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(10, 8, 8, .55); text-align: center; pointer-events: none; animation: loader-in .3s ease; }

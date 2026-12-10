@@ -3,6 +3,7 @@ import { Stage } from './viz/stage';
 import { setupReel } from './reel';
 import { setupMix } from './mix/ui';
 import { canShareAudio } from './device';
+import { chordShape, chordSvg } from './chords/diagram';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const engine = new Engine();
@@ -84,6 +85,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
   if ((e.target as HTMLElement).closest('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === 'v') $('karaoke').click();
+  else if (k === 'g') $('chordsbtn').click();
   else if (k.length === 1 && '1234'.includes(k)) toggle(+k - 1);
 });
 
@@ -119,24 +121,39 @@ engine.onChange = () => {
 engine.onChange();
 
 // ---------- live guitar chord ----------
-const chordBox = $('chord'), chordName = $('chordname');
+// Off until the listener asks for it (remembered on this computer). While off, nothing goes to the chord server.
+const chordBox = $('chord'), chordName = $('chordname'), chordDiag = $('chorddiag'), chordsBtn = $<HTMLButtonElement>('chordsbtn');
+const CHORDS_KEY = 'melostem.chords';
+const setChords = (on: boolean) => {
+  engine.setChords(on);
+  chordsBtn.setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem(CHORDS_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+};
+chordsBtn.onclick = () => setChords(!engine.chordsOn);
+setChords((() => { try { return localStorage.getItem(CHORDS_KEY) === '1'; } catch { return false; } })());
+
 let shownChord = '', heldAt = 0;
-/** Show the chord being heard. Brief gaps (nothing known for this instant yet) keep the last chord for a moment. */
+/** Show the chord being heard, with its guitar diagram. Brief gaps (nothing known yet) keep the last chord a moment. */
 function showChord(now: number) {
-  const on = engine.hasSource && engine.chordState !== 'off';
+  const on = engine.chordsOn && engine.hasSource && engine.chordState !== 'off';
   if (chordBox.hidden === on) chordBox.hidden = !on;
   if (!on) { shownChord = ''; return; }
   const idle = engine.chordState !== 'ready';
   chordBox.classList.toggle('loading', idle);
-  let text: string;
+  let text: string, diagram = '';
   if (idle) text = engine.chordState === 'loading' ? 'Connecting…' : 'Chord server offline';
   else {
     const c = engine.chordNow();
     if (c === undefined && now - heldAt < 1500) return;
     heldAt = now;
     text = c ? c.name : '–';
+    if (c) diagram = chordSvg(chordShape(c));
   }
-  if (text !== shownChord) { shownChord = text; chordName.textContent = text; chordName.classList.toggle('none', text === '–'); }
+  if (text === shownChord) return;
+  shownChord = text;
+  chordName.textContent = text; chordName.classList.toggle('none', text === '–');
+  chordDiag.innerHTML = diagram; chordDiag.hidden = !diagram;
+  chordDiag.setAttribute('aria-label', diagram ? `How to play ${text} on guitar` : '');
 }
 
 // ---------- render ----------
